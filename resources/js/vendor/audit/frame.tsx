@@ -1,6 +1,7 @@
 import { Head } from '@inertiajs/react';
 import { type ReactNode, useId } from 'react';
 
+import { isolated } from './format';
 import { type MessageKey, useTranslation } from './i18n';
 import { type AuditActor } from './types';
 
@@ -48,15 +49,15 @@ export function useActorName(): (actor: AuditActor) => string {
     return (actor) => {
         switch (actor.type) {
             case 'account':
-                return actor.name;
+                return isolated(actor.name);
             case 'token':
-                return t('audit.actor.token', { name: actor.name, token: actor.token_name });
+                return t('audit.actor.token', { name: isolated(actor.name), token: isolated(actor.token_name) });
             case 'console':
                 return actor.command
-                    ? t('audit.actor.console_command', { command: actor.command })
+                    ? t('audit.actor.console_command', { command: isolated(actor.command) })
                     : t('audit.actor.console');
             case 'schedule':
-                return t('audit.actor.schedule', { task: actor.task });
+                return t('audit.actor.schedule', { task: isolated(actor.task) });
             default:
                 return t(`audit.actor.${actor.type}` as MessageKey);
         }

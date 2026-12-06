@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vite-plus/test';
 
 import Index from '../../pages/vendor/audit/Index';
+import { isolated } from '../../vendor/audit/format';
 import { type MessageKey, messages } from '../../vendor/audit/i18n';
 import { type AuditShownEntry, type AuditQuery } from '../../vendor/audit/types';
 import { entry, index, inLocale, Ui } from '../ui';
@@ -50,9 +51,11 @@ describe.each(['de', 'en'])('Index (%s)', (locale) => {
                 .getByRole('link', { name: /Ada Lovelace/ })
                 .getAttribute('href'),
         ).toBe('/admin/audit?subject=user%3A5');
-        expect(within(table).getByRole('link', { name: 'Root' }).getAttribute('href')).toBe(
-            '/admin/audit?actor=user%3A1',
-        );
+        expect(
+            within(table)
+                .getByRole('link', { name: isolated('Root') })
+                .getAttribute('href'),
+        ).toBe('/admin/audit?actor=user%3A1');
         expect(screen.getByLabelText(t('audit.filters.action'))).toBeTruthy();
         expect(screen.getByLabelText(t('audit.filters.from'))).toBeTruthy();
         expect(screen.queryByRole('navigation', { name: t('audit.pages.label') })).toBeNull();
@@ -72,9 +75,9 @@ describe.each(['de', 'en'])('Index (%s)', (locale) => {
         for (const name of [
             t('audit.actor.guest'),
             t('audit.actor.system'),
-            t('audit.actor.console_command', { command: 'audit:disable' }),
+            t('audit.actor.console_command', { command: isolated('audit:disable') }),
             t('audit.actor.console'),
-            t('audit.actor.schedule', { task: 'reports.send' }),
+            t('audit.actor.schedule', { task: isolated('reports.send') }),
         ]) {
             expect(screen.getByText(name).closest('a')).toBeNull();
         }
@@ -83,7 +86,7 @@ describe.each(['de', 'en'])('Index (%s)', (locale) => {
     it('shows a chosen record as a filter to take away again', () => {
         show({ query: { ...query, subject: 'user:5', action: 'updated' } });
 
-        const label = t('audit.filters.subject', { subject: 'Ada Lovelace (User)' });
+        const label = t('audit.filters.subject', { subject: isolated('Ada Lovelace (User)') });
         expect(screen.getByText(label)).toBeTruthy();
         expect(
             screen.getByRole('link', { name: t('audit.filters.remove', { filter: label }) }).getAttribute('href'),

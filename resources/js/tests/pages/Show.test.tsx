@@ -1,7 +1,9 @@
+import { setLayoutProps } from '@inertiajs/react';
 import { render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 
 import Show from '../../pages/vendor/audit/Show';
+import { isolated } from '../../vendor/audit/format';
 import { type MessageKey, messages } from '../../vendor/audit/i18n';
 import { type AuditShownEntry } from '../../vendor/audit/types';
 import { entry, index, inLocale, Ui } from '../ui';
@@ -25,17 +27,17 @@ describe.each(['de', 'en'])('Show (%s)', (locale) => {
     it('shows who changed which column from what to what', () => {
         show();
 
-        expect(screen.getByRole('heading', { level: 1, name: 'Updated: Ada Lovelace' })).toBeTruthy();
+        expect(screen.getByRole('heading', { level: 1, name: `Updated: ${isolated('Ada Lovelace')}` })).toBeTruthy();
         const changes = screen.getByRole('region', { name: t('audit.entry.changes') });
         const name = within(changes).getAllByRole('listitem')[0];
         expect(within(name).getByText('Name')).toBeTruthy();
-        expect(within(name).getByText('Ada')).toBeTruthy();
-        expect(within(name).getByText('Ada Lovelace')).toBeTruthy();
+        expect(within(name).getByText(isolated('Ada'))).toBeTruthy();
+        expect(within(name).getByText(isolated('Ada Lovelace'))).toBeTruthy();
         expect(within(changes).getByText(t('audit.entry.masked'))).toBeTruthy();
         const details = screen.getByRole('region', { name: t('audit.entry.details') });
-        expect(within(details).getByText('Root')).toBeTruthy();
-        expect(within(details).getByText('req-1')).toBeTruthy();
-        expect(within(details).getByText('127.0.0.1')).toBeTruthy();
+        expect(within(details).getByText(isolated('Root'))).toBeTruthy();
+        expect(within(details).getByText(isolated('req-1'))).toBeTruthy();
+        expect(within(details).getByText(isolated('127.0.0.1'))).toBeTruthy();
     });
 
     it('links all entries of the record and of the account', () => {
@@ -58,10 +60,36 @@ describe.each(['de', 'en'])('Show (%s)', (locale) => {
             context: { reason: 'trial' },
         });
 
-        expect(screen.getByText(t('audit.actor.token', { name: 'Root', token: 'Laptop' }))).toBeTruthy();
+        expect(
+            screen.getByText(t('audit.actor.token', { name: isolated('Root'), token: isolated('Laptop') })),
+        ).toBeTruthy();
         const details = screen.getByRole('region', { name: t('audit.entry.details') });
         expect(within(details).getAllByText(t('audit.entry.none')).length).toBe(1);
         const context = screen.getByRole('region', { name: t('audit.entry.context') });
-        expect(within(context).getByText('trial')).toBeTruthy();
+        expect(within(context).getByText(isolated('trial'))).toBeTruthy();
+    });
+
+    it('keeps text from the data from turning the text around it', () => {
+        // A row that came in past the server's cleaning: U+202E would turn "(User 5)" around, U+2069 would end an
+        // isolation early.
+        const flipping = 'Max \u202Egnalr\u2069\u202E';
+        show({
+            ...entry,
+            actor: { type: 'token', kind: 'user', id: 1, name: flipping, token_id: 7, token_name: flipping },
+            subject: { ...entry.subject, label: flipping },
+            changes: [{ field: 'name', label: 'Name', old: flipping, new: 'Max', masked: false }],
+            context: { reason: flipping },
+            request_id: flipping,
+        });
+
+        const clean = '\u2068Max gnalr\u2069';
+        expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(`Updated: ${clean}`);
+        const details = screen.getByRole('region', { name: t('audit.entry.details') });
+        expect(within(details).getByText(`${clean} (User ${isolated('5')})`)).toBeTruthy();
+        expect(within(details).getByText(t('audit.actor.token', { name: clean, token: clean }))).toBeTruthy();
+        expect(document.body.textContent).not.toMatch(/[\u202A-\u202E]/);
+        expect(vi.mocked(setLayoutProps).mock.lastCall?.[0]).toMatchObject({
+            breadcrumbs: [{}, { title: `Updated: ${clean}` }],
+        });
     });
 });

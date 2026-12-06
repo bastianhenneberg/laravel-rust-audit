@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 
-import { moment, shown, withQuery } from '../../../vendor/audit/format';
+import { isolated, moment, shown, withQuery } from '../../../vendor/audit/format';
 import { PageHeader, Section, useActorName } from '../../../vendor/audit/frame';
 import { useTranslation } from '../../../vendor/audit/i18n';
 import { type AuditShownChange, type AuditShownEntry } from '../../../vendor/audit/types';
@@ -18,7 +18,7 @@ export default function Show({ entry, index }: ShowProps) {
     const { t, locale } = useTranslation();
     const { url } = usePage();
     const actorName = useActorName();
-    const title = `${entry.action_label}: ${entry.subject.label}`;
+    const title = `${entry.action_label}: ${isolated(entry.subject.label)}`;
 
     useEffect(() => {
         setLayoutProps({
@@ -32,9 +32,12 @@ export default function Show({ entry, index }: ShowProps) {
     const details: [string, string][] = [
         [t('audit.entry.when'), moment(locale, entry.occurred_at)],
         [t('audit.entry.actor'), actorName(entry.actor)],
-        [t('audit.entry.subject'), `${entry.subject.label} (${entry.subject.kind_label} ${entry.subject.key})`],
-        [t('audit.entry.request'), entry.request_id ?? t('audit.entry.none')],
-        [t('audit.entry.ip'), entry.ip ?? t('audit.entry.none')],
+        [
+            t('audit.entry.subject'),
+            `${isolated(entry.subject.label)} (${entry.subject.kind_label} ${isolated(entry.subject.key)})`,
+        ],
+        [t('audit.entry.request'), entry.request_id ? isolated(entry.request_id) : t('audit.entry.none')],
+        [t('audit.entry.ip'), entry.ip ? isolated(entry.ip) : t('audit.entry.none')],
     ];
 
     return (

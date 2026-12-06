@@ -4,9 +4,22 @@ export function moment(locale: string, iso: string): string {
     return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'medium' }).format(new Date(iso));
 }
 
-/** A column's value as text: texts as they are, everything else as JSON. */
+/** A column's value as text, isolated: texts as they are, everything else as JSON. */
 export function shown(value: unknown): string {
-    return typeof value === 'string' ? value : JSON.stringify(value);
+    return isolated(typeof value === 'string' ? value : JSON.stringify(value));
+}
+
+// Marks that embed, override or isolate a direction, and the ones that end them.
+const DIRECTION_CONTROLS = /[\u202A-\u202E\u2066-\u2069]/g;
+
+/**
+ * Text from the log's data, kept from turning the text around it: its own direction controls left out, so none can
+ * end the isolation early, and the rest set apart between U+2068 and U+2069, which works in a title or breadcrumb
+ * too, where an element such as `<bdi>` can't go. The server takes these marks out when it writes an entry; this
+ * holds for rows that came in another way.
+ */
+export function isolated(text: string): string {
+    return `\u2068${text.replace(DIRECTION_CONTROLS, '')}\u2069`;
 }
 
 /** `href` with `query`, leaving out what is empty. */

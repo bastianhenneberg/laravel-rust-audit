@@ -198,7 +198,7 @@ An audit log keeps personal data, so it keeps as little as it can:
 
 - **Only named columns.** A column is recorded only when its model names it; a masked column only as changed.
 - **No secrets.** Values under names that look like secrets become `[removed]`, at any depth; a column with such a name must be masked. Long texts are shortened to 1000 characters, names to 255.
-- **No control characters.** Control characters and the marks that turn text around become `�`, so a name can't steer the terminal that `audit:list` prints to, nor read as another on the pages.
+- **No control characters.** Control characters and the marks that turn text around become `�`, so a name can't steer the terminal that `audit:list` prints to, nor read as another on the pages. The pages also set every text from an entry apart from the text around it, so even a row written past the log, straight into the table, can't turn a page's words around.
 - **The address, if you want it.** An entry keeps the request's ID and address, so a change can be traced to a request in the logs; `without_ip()` keeps only the ID. The ID is the one the framework gives the request, which takes a client's `X-Request-Id`: it ties an entry to logs, it proves nothing about who sent it.
 - **Names as they were.** An entry keeps the record's and the actor's name at the time, so it stays readable after they are gone, until the entry is deleted at the end of its time.
 - **A limited time.** 365 days unless you choose otherwise; `audit:prune` deletes older entries daily. An entry is deleted as a whole, with its address and names.

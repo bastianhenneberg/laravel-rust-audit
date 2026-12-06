@@ -18,7 +18,8 @@ All notable changes to this crate are documented here. The format follows
   A column recorded with its values whose name looks like a secret stops the boot.
 - `audit(action)` for an application's own actions, with `changed`, `masked` and `with`; fields and context under
   names that look like secrets are masked or removed at any depth, long values shortened, control characters and
-  direction marks replaced.
+  direction marks replaced; the pages isolate every text from an entry, also in titles and breadcrumbs, so a row
+  written past the log can't turn the text around it.
 - `Actor` (account, token, guest, console, schedule, system) with its constructors and `act_as`; middleware on the
   `web` and `api` groups notes the request's ID and, unless switched off, its address, in the `web` group the
   signed-in account and in the `api` group a guest; a scheduled task's entries name the task, and a job acts as

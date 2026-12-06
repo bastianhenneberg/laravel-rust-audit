@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 
-import { moment, withQuery } from '../../../vendor/audit/format';
+import { isolated, moment, withQuery } from '../../../vendor/audit/format';
 import { PageHeader, useActorName } from '../../../vendor/audit/frame';
 import { useTranslation } from '../../../vendor/audit/i18n';
 import { type AuditChoice, type AuditShownEntry, type AuditQuery } from '../../../vendor/audit/types';
@@ -99,7 +99,7 @@ export default function Index({ entries, pages, query, actions, index }: IndexPr
                                 href={withQuery(index, { ...query, subject: entry.subject.reference })}
                                 className="grid min-w-0 gap-0.5 underline-offset-4 hover:underline"
                             >
-                                <span className="font-medium wrap-anywhere">{entry.subject.label}</span>
+                                <span className="font-medium wrap-anywhere">{isolated(entry.subject.label)}</span>
                                 <span className="text-xs text-muted-foreground">
                                     {entry.subject.kind_label}
                                     <span className="sm:hidden"> · {entry.action_label}</span>
@@ -167,12 +167,12 @@ function PageLink({ href, children }: { href: string | null; children: string })
 function subjectOf(entries: AuditShownEntry[], reference: string): string {
     const entry = entries.find((entry) => entry.subject.reference === reference);
 
-    return entry ? `${entry.subject.label} (${entry.subject.kind_label})` : reference;
+    return isolated(entry ? `${entry.subject.label} (${entry.subject.kind_label})` : reference);
 }
 
 /** The account's name from an entry on the page, or its reference when none is. */
 function actorOf(entries: AuditShownEntry[], reference: string): string {
     const actor = entries.find((entry) => entry.actor_reference === reference)?.actor;
 
-    return actor && 'name' in actor ? actor.name : reference;
+    return isolated(actor && 'name' in actor ? actor.name : reference);
 }
