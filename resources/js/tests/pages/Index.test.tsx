@@ -41,8 +41,11 @@ describe.each(['de', 'en'])('Index (%s)', (locale) => {
         expect(screen.getByRole('heading', { level: 1, name: t('audit.title') })).toBeTruthy();
         const table = screen.getByRole('table', { name: t('audit.title') });
         expect(within(table).getByText('Updated')).toBeTruthy();
-        // A phone leaves the action's column out and names the action with the record instead.
+        // A phone leaves the columns of the action and the actor out and names both with the record instead.
         expect(within(table).getByText('· Updated', { exact: false }).className).toBe('sm:hidden');
+        expect(within(table).getByText(t('audit.actor.by', { actor: isolated('Root') })).className).toContain(
+            'sm:hidden',
+        );
         expect(within(table).getByText('Name, Password')).toBeTruthy();
         const when = within(table).getAllByRole('link')[0];
         expect(when.getAttribute('href')).toBe('/admin/audit/12');

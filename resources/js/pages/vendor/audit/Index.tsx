@@ -104,6 +104,9 @@ export default function Index({ entries, pages, query, actions, index }: IndexPr
                                     {entry.subject.kind_label}
                                     <span className="sm:hidden"> · {entry.action_label}</span>
                                 </span>
+                                <span className="text-xs text-muted-foreground sm:hidden">
+                                    {t('audit.actor.by', { actor: actorName(entry.actor) })}
+                                </span>
                             </Link>
                         ),
                     },
