@@ -14,6 +14,13 @@ All notable changes to this crate are documented here. The format follows
   (`audit.values.on`, `audit.values.off`, `audit.values.empty`), instead of `true`, `false` and JSON. Run
   `laravel audit:ui`.
 - An empty value (`null`) shows as no value, as before a create or after a delete, instead of the text `null`.
+- `AuditTerm::Value`: an application that stores a value as a key, such as a permission's name or a state, has it said
+  in the reader's language when the entry is shown, on the pages and through the MCP tools. By default a value is
+  shown as it is stored.
+- `AuditTerm::Context`: the names of an entry's context in the reader's words, sent as `context_labels`; the page
+  shows them instead of the raw names.
+- The pages show a point in time stored as a value, such as an expiry, in the reader's language and time zone, as
+  they show when the entry was written, instead of the ISO text. Run `laravel audit:ui`.
 - The README shows how a package's events, such as those of laravel-rust-permissions, laravel-rust-api-tokens and
   laravel-rust-mcp-access, become entries.
 

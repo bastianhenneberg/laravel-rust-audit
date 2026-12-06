@@ -130,6 +130,26 @@ impl AuditViewer for User {
 
 `translate` gives an action, a kind of record, a column or a tool's description in the reader's language, under the keys `audit.actions.<action>`, `audit.kinds.<kind>`, `audit.fields.<kind>.<field>` and `audit.mcp.<tool>`. Without it the log spells out the names in English: `is_super_admin` becomes `Is super admin`.
 
+Two more terms let an entry keep keys rather than words, so that each reader reads them in their own language, and in the words of today:
+
+- `AuditTerm::Value { kind, field, value }`, for each text value of a column and each text of a list, such as a permission `crm.contacts.view` or a state `read_only`, under `audit.values.<kind>.<field>.<value>`. By default a value is shown as it is stored, as names are; match the term to say the keys you store in words:
+
+  ```rust,ignore
+  fn translate(&self, term: AuditTerm<'_>) -> String {
+      // `permission_label` stands for the application's own lookup of a permission's words by its name.
+      if let AuditTerm::Value { field: "permissions", value, .. } = term
+          && let Some(label) = permission_label(value)
+      {
+          return trans(label);
+      }
+      // ...the keys above, as before.
+  }
+  ```
+
+- `AuditTerm::Context(name)`, for the names of what an entry notes besides its changes through `with`, under `audit.context.<name>`; by default spelled out, `batch_id` as `Batch id`.
+
+The pages show a point in time stored as a value, such as an expiry, as they show when the entry was written: in the reader's language and time zone.
+
 ## 5. Mount the pages
 
 ```rust,ignore

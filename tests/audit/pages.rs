@@ -138,6 +138,8 @@ mod ui {
 
     use laravel_rust_audit::assert_ui_current;
 
+    use laravel_rust_audit::{Action, Subject, audit};
+
     use super::*;
     use crate::common::counting_queries;
 
@@ -198,6 +200,45 @@ mod ui {
             .equals("entry.changes.0.new", "Ada Lovelace")
             .equals("entry.actor", json!({ "type": "console", "command": null }))
             .satisfies("index", |index: String| index.ends_with("/admin/audit"));
+
+        Ok(())
+    }
+
+    #[laravel::test(app = common::create)]
+    async fn values_and_the_context_are_shown_in_the_readers_words(app: Application) -> laravel::Result<()> {
+        let ada = User::admin().await?;
+        audit(Action::UPDATED)
+            .on(Subject::of(&ada))
+            .changed("state", "on", "read_only")
+            .changed("areas", vec!["crm"], vec!["crm", "read_only"])
+            .changed("is_admin", false, true)
+            .with("batch_id", 7)
+            .with("reason", "trial")
+            .await?;
+        let ids: Vec<i64> = db::table("audit_entries").order_by("id").pluck("id").await?;
+        let id = ids.last().copied().unwrap_or_default();
+
+        app.get(format!("/admin/audit/{id}"))
+            .acting_as(&ada)
+            .await
+            .assert_inertia()
+            .equals("entry.changes.0.old", "on")
+            .equals("entry.changes.0.new", "Read only")
+            .equals("entry.changes.1.new", json!(["crm", "Read only"]))
+            .equals("entry.changes.2.new", true)
+            .equals("entry.context.batch_id", 7)
+            .equals("entry.context_labels.batch_id", "Batch")
+            .equals("entry.context_labels.reason", "Reason");
+        // ...while the entry keeps the keys, to say them in another reader's words.
+        let stored: Vec<db::Json<serde_json::Value>> = db::table("audit_entries")
+            .filter(db::col("id").eq(id))
+            .pluck("changes")
+            .await?;
+        let stored: String = stored.iter().map(|changes| changes.0.to_string()).collect();
+        assert!(
+            stored.contains("read_only") && !stored.contains("Read only"),
+            "{stored}"
+        );
 
         Ok(())
     }

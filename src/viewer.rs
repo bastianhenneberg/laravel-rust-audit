@@ -35,8 +35,8 @@ pub trait AuditViewer: Auditable + Authenticatable<Id = i64> {
     }
 }
 
-/// A word an entry shows that only the application knows how to say: what happened, to what kind of record, and
-/// which column.
+/// A word an entry shows that only the application knows how to say: what happened, to what kind of record, which
+/// column, a value stored as a key, and what an entry notes besides its changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum AuditTerm<'a> {
@@ -53,11 +53,24 @@ pub enum AuditTerm<'a> {
         /// The column.
         field: &'a str,
     },
+    /// A text value of a column, or one text of a list, such as `read_only`: an application that stores a key, not
+    /// words, has it said in the reader's language when it is shown. Kept as it is by default, as names are.
+    Value {
+        /// The kind of record.
+        kind: &'a str,
+        /// The column.
+        field: &'a str,
+        /// The value as stored.
+        value: &'a str,
+    },
+    /// The name of something an entry notes besides its changes, through [`with`](crate::PendingEntry::with), such
+    /// as `token_id`.
+    Context(&'a str),
 }
 
 impl AuditTerm<'_> {
-    /// The key to translate it under: `audit.actions.<action>`, `audit.kinds.<kind>`, `audit.mcp.<tool>` or
-    /// `audit.fields.<kind>.<field>`.
+    /// The key to translate it under: `audit.actions.<action>`, `audit.kinds.<kind>`, `audit.mcp.<tool>`,
+    /// `audit.fields.<kind>.<field>`, `audit.values.<kind>.<field>.<value>` or `audit.context.<name>`.
     #[must_use]
     pub fn key(self) -> String {
         match self {
@@ -65,11 +78,13 @@ impl AuditTerm<'_> {
             AuditTerm::Kind(kind) => format!("audit.kinds.{kind}"),
             AuditTerm::Tool(tool) => format!("audit.mcp.{tool}"),
             AuditTerm::Field { kind, field } => format!("audit.fields.{kind}.{field}"),
+            AuditTerm::Value { kind, field, value } => format!("audit.values.{kind}.{field}.{value}"),
+            AuditTerm::Context(name) => format!("audit.context.{name}"),
         }
     }
 
-    /// In English: the log's own actions and tools in words, anything else its name with spaces, such as `Is super admin` for
-    /// `is_super_admin`.
+    /// In English: the log's own actions and tools in words, a value as it is stored, anything else its name with
+    /// spaces, such as `Is super admin` for `is_super_admin`.
     #[must_use]
     pub fn english(self) -> String {
         match self {
@@ -87,9 +102,11 @@ impl AuditTerm<'_> {
             AuditTerm::Tool("audit_entry_show") => {
                 "One entry of the audit log, with the old and new value of every column it recorded.".to_owned()
             }
+            AuditTerm::Value { value, .. } => value.to_owned(),
             AuditTerm::Action(name)
             | AuditTerm::Kind(name)
             | AuditTerm::Tool(name)
+            | AuditTerm::Context(name)
             | AuditTerm::Field { field: name, .. } => spelled_out(name),
         }
     }
@@ -129,5 +146,14 @@ mod tests {
         };
         assert_eq!(field.key(), "audit.fields.user.is_super_admin");
         assert_eq!(field.english(), "Is super admin");
+        let value = AuditTerm::Value {
+            kind: "role",
+            field: "permissions",
+            value: "crm.contacts_view",
+        };
+        assert_eq!(value.key(), "audit.values.role.permissions.crm.contacts_view");
+        assert_eq!(value.english(), "crm.contacts_view");
+        assert_eq!(AuditTerm::Context("batch_id").key(), "audit.context.batch_id");
+        assert_eq!(AuditTerm::Context("batch_id").english(), "Batch id");
     }
 }

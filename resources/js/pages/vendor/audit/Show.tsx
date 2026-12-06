@@ -91,8 +91,10 @@ export default function Show({ entry, index }: ShowProps) {
                     <dl className="grid grid-cols-1 gap-x-6 gap-y-3 rounded-xl border bg-card p-4 text-card-foreground sm:grid-cols-[max-content_1fr]">
                         {Object.entries(entry.context).map(([name, value]) => (
                             <div key={name} className="contents">
-                                <dt className="font-mono text-sm text-muted-foreground">{name}</dt>
-                                <dd className="font-mono text-sm wrap-anywhere">{shown(value, t)}</dd>
+                                <dt className="text-sm text-muted-foreground">
+                                    {entry.context_labels?.[name] ?? name}
+                                </dt>
+                                <dd className="font-mono text-sm wrap-anywhere">{shown(value, t, locale)}</dd>
                             </div>
                         ))}
                     </dl>
@@ -104,11 +106,11 @@ export default function Show({ entry, index }: ShowProps) {
 
 /** One column: its value before and after, side by side from a tablet on, below each other on a phone. */
 function Change({ change }: { change: AuditShownChange }) {
-    const { t } = useTranslation();
+    const { t, locale } = useTranslation();
     // No value, before a create or after a delete, and a value that was empty show alike...
     const value = (value: unknown) =>
         value !== undefined && value !== null ? (
-            <span className="font-mono text-sm wrap-anywhere">{shown(value, t)}</span>
+            <span className="font-mono text-sm wrap-anywhere">{shown(value, t, locale)}</span>
         ) : (
             <span className="text-sm text-muted-foreground">{t('audit.entry.none')}</span>
         );

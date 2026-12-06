@@ -18,7 +18,7 @@ use laravel::testing::prelude::*;
 #[cfg(feature = "ui")]
 use laravel::view::Html;
 
-use laravel_rust_audit::{Action, AuditServiceProvider, AuditViewer, Auditable, Audited, Subject, audit};
+use laravel_rust_audit::{Action, AuditServiceProvider, AuditTerm, AuditViewer, Auditable, Audited, Subject, audit};
 
 laravel::db::migrations!(fn migrations = "tests/migrations");
 
@@ -58,6 +58,15 @@ impl Auditable for User {
 impl AuditViewer for User {
     fn may_read_audit(&self) -> impl Future<Output = laravel::Result<bool>> + Send {
         std::future::ready(Ok(self.is_admin))
+    }
+
+    /// A value stored as a key and a name of the context, said in words; the rest as the log says it in English.
+    fn translate(&self, term: AuditTerm<'_>) -> String {
+        match term {
+            AuditTerm::Value { value: "read_only", .. } => "Read only".to_owned(),
+            AuditTerm::Context("batch_id") => "Batch".to_owned(),
+            other => other.english(),
+        }
     }
 }
 

@@ -92,6 +92,26 @@ describe.each(['de', 'en'])('Show (%s)', (locale) => {
         expect(screen.queryByText(/true|false|null/)).toBeNull();
     });
 
+    it("shows points in time and the names of the context in the reader's words", () => {
+        const expires = '2027-03-06T19:12:55.118635Z';
+        show({
+            ...entry,
+            changes: [{ field: 'expires_at', label: 'Expires', old: null, new: expires, masked: false }],
+            context: { token_id: 7, note: 'trial' },
+            context_labels: { token_id: locale === 'de' ? 'Token-Kennung' : 'Token ID' },
+        });
+
+        const changes = screen.getByRole('region', { name: t('audit.entry.changes') });
+        const when = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'medium' }).format(
+            new Date(expires),
+        );
+        expect(within(changes).getByText(isolated(when))).toBeTruthy();
+        expect(screen.queryByText(new RegExp(expires.slice(0, 10)))).toBeNull();
+        const context = screen.getByRole('region', { name: t('audit.entry.context') });
+        expect(within(context).getByText(locale === 'de' ? 'Token-Kennung' : 'Token ID')).toBeTruthy();
+        expect(within(context).getByText('note')).toBeTruthy();
+    });
+
     it('keeps text from the data from turning the text around it', () => {
         // A row that came in past the server's cleaning: U+202E would turn "(User 5)" around, U+2069 would end an
         // isolation early.

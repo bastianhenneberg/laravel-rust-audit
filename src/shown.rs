@@ -1,5 +1,7 @@
 //! Entries in the reader's words, as the pages and the MCP tools show them.
 
+use std::collections::BTreeMap;
+
 use laravel::time::Timestamp;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -25,6 +27,10 @@ pub(crate) struct ShownEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional, type = "Record<string, unknown>"))]
     context: Option<Map<String, Value>>,
+    /// What each name of the context is in the reader's words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional, type = "Record<string, string>"))]
+    context_labels: Option<BTreeMap<String, String>>,
     request_id: Option<String>,
     ip: Option<String>,
     /// Where the entry is shown on its own; none outside a page.
@@ -82,17 +88,42 @@ impl ShownEntry {
                         kind: &kind,
                         field: &change.field,
                     }),
+                    old: change.old.map(|old| in_words(viewer, &kind, &change.field, old)),
+                    new: change.new.map(|new| in_words(viewer, &kind, &change.field, new)),
                     field: change.field,
-                    old: change.old,
-                    new: change.new,
                     masked: change.masked,
                 })
                 .collect(),
+            context_labels: (!entry.context.is_empty()).then(|| {
+                entry
+                    .context
+                    .keys()
+                    .map(|name| (name.clone(), viewer.translate(AuditTerm::Context(name))))
+                    .collect()
+            }),
             context: (!entry.context.is_empty()).then_some(entry.context),
             request_id: entry.request_id,
             ip: entry.ip,
             href,
         }
+    }
+}
+
+/// A text value, or each text of a list, in `viewer`'s words; other values as they are.
+fn in_words(viewer: &impl AuditViewer, kind: &str, field: &str, value: Value) -> Value {
+    match value {
+        Value::String(text) => Value::String(viewer.translate(AuditTerm::Value {
+            kind,
+            field,
+            value: &text,
+        })),
+        Value::Array(items) if items.iter().all(Value::is_string) => Value::Array(
+            items
+                .into_iter()
+                .map(|item| in_words(viewer, kind, field, item))
+                .collect(),
+        ),
+        other => other,
     }
 }
 

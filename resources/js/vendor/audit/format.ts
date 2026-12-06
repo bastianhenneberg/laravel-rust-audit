@@ -6,11 +6,17 @@ export function moment(locale: string, iso: string): string {
 
 type ValueWord = 'audit.values.on' | 'audit.values.off' | 'audit.values.empty';
 
+// A point in time as the server writes one, such as `2027-03-06T19:12:55.118635Z`.
+const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+
 /**
- * A column's value as text in the reader's words, isolated: a switch as on or off, a list of texts separated by
- * commas, other texts as they are, everything else as JSON.
+ * A column's value as text in the reader's words, isolated: a switch as on or off, a point in time as `moment` gives
+ * it, a list of texts separated by commas, other texts as they are, everything else as JSON.
  */
-export function shown(value: unknown, t: (key: ValueWord) => string): string {
+export function shown(value: unknown, t: (key: ValueWord) => string, locale: string): string {
+    if (typeof value === 'string' && TIMESTAMP.test(value)) {
+        return isolated(moment(locale, value));
+    }
     if (typeof value === 'boolean') {
         return isolated(t(value ? 'audit.values.on' : 'audit.values.off'));
     }

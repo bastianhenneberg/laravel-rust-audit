@@ -34,6 +34,7 @@ export type AuditShownEntry = {
     actor_reference: string | null;
     changes: Array<AuditShownChange>;
     context?: Record<string, unknown>;
+    context_labels?: Record<string, string>;
     request_id: string | null;
     ip: string | null;
     href: string | null;
