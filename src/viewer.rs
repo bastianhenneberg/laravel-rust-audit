@@ -1,0 +1,133 @@
+//! Who may read the log, and the words it shows them.
+
+use laravel::auth::Authenticatable;
+
+use crate::Auditable;
+
+/// The application's user, whom the log asks whether they may read it, and in whose language it names actions, kinds
+/// of records and columns.
+///
+/// ```ignore
+/// use laravel_rust_audit::{AuditTerm, AuditViewer};
+///
+/// impl AuditViewer for User {
+///     async fn may_read_audit(&self) -> laravel::Result<bool> {
+///         self.has_permission(Permission::AuditView).await
+///     }
+///
+///     fn translate(&self, term: AuditTerm<'_>) -> String {
+///         let key = term.key();
+///         match laravel_rust_localization::trans(&key) {
+///             missing if missing == key => term.english(),
+///             translated => translated,
+///         }
+///     }
+/// }
+/// ```
+pub trait AuditViewer: Auditable + Authenticatable<Id = i64> {
+    /// Whether they may read the log. Asked first on every page, function and tool, so that losing it takes effect at
+    /// once; to someone who may not, the log isn't there.
+    fn may_read_audit(&self) -> impl Future<Output = laravel::Result<bool>> + Send;
+
+    /// A word of the log in their language: translate [`AuditTerm::key`], or keep [`AuditTerm::english`].
+    fn translate(&self, term: AuditTerm<'_>) -> String {
+        term.english()
+    }
+}
+
+/// A word an entry shows that only the application knows how to say: what happened, to what kind of record, and
+/// which column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AuditTerm<'a> {
+    /// What happened, by its [`Action`](crate::Action) name, such as `updated` or `modules.switched`.
+    Action(&'a str),
+    /// A kind of record, such as `user`.
+    Kind(&'a str),
+    /// What an MCP tool of the log does, by the tool's name, such as `audit_entries_list`.
+    Tool(&'a str),
+    /// A column of a kind of record, such as `email` of a `user`.
+    Field {
+        /// The kind of record.
+        kind: &'a str,
+        /// The column.
+        field: &'a str,
+    },
+}
+
+impl AuditTerm<'_> {
+    /// The key to translate it under: `audit.actions.<action>`, `audit.kinds.<kind>`, `audit.mcp.<tool>` or
+    /// `audit.fields.<kind>.<field>`.
+    #[must_use]
+    pub fn key(self) -> String {
+        match self {
+            AuditTerm::Action(action) => format!("audit.actions.{action}"),
+            AuditTerm::Kind(kind) => format!("audit.kinds.{kind}"),
+            AuditTerm::Tool(tool) => format!("audit.mcp.{tool}"),
+            AuditTerm::Field { kind, field } => format!("audit.fields.{kind}.{field}"),
+        }
+    }
+
+    /// In English: the log's own actions and tools in words, anything else its name with spaces, such as `Is super admin` for
+    /// `is_super_admin`.
+    #[must_use]
+    pub fn english(self) -> String {
+        match self {
+            AuditTerm::Action("created") => "Created".to_owned(),
+            AuditTerm::Action("updated") => "Updated".to_owned(),
+            AuditTerm::Action("deleted") => "Deleted".to_owned(),
+            AuditTerm::Action("audit.switched") => "Audit log switched".to_owned(),
+            AuditTerm::Tool("audit_entries_list") => {
+                "The audit log: who changed what on which record and when, newest \
+                first, 50 to a page. Narrow it to one record (`subject`, as `kind:key` such as `user:5`), to what one \
+                account did (`actor`, as `kind:id`, or `guest` or `system`), to an action, or to days. `next` is the \
+                `cursor` of the following page."
+                    .to_owned()
+            }
+            AuditTerm::Tool("audit_entry_show") => {
+                "One entry of the audit log, with the old and new value of every column it recorded.".to_owned()
+            }
+            AuditTerm::Action(name)
+            | AuditTerm::Kind(name)
+            | AuditTerm::Tool(name)
+            | AuditTerm::Field { field: name, .. } => spelled_out(name),
+        }
+    }
+}
+
+fn spelled_out(name: &str) -> String {
+    let spaced = name.replace(['_', '.'], " ");
+    let mut characters = spaced.chars();
+    match characters.next() {
+        Some(first) => first.to_uppercase().chain(characters).collect(),
+        None => String::new(),
+    }
+}
+
+/// Goes on when `viewer` may read the log; `404` otherwise, as if it weren't there.
+pub(crate) async fn allowed(viewer: &impl AuditViewer) -> laravel::Result<()> {
+    laravel::abort_unless(viewer.may_read_audit().await?, 404)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AuditTerm;
+
+    #[test]
+    fn terms_have_keys_and_english() {
+        assert_eq!(
+            AuditTerm::Action("modules.switched").key(),
+            "audit.actions.modules.switched"
+        );
+        assert_eq!(AuditTerm::Action("modules.switched").english(), "Modules switched");
+        assert_eq!(AuditTerm::Action("updated").english(), "Updated");
+        assert_eq!(AuditTerm::Kind("service_account").key(), "audit.kinds.service_account");
+        assert_eq!(AuditTerm::Kind("service_account").english(), "Service account");
+        let field = AuditTerm::Field {
+            kind: "user",
+            field: "is_super_admin",
+        };
+        assert_eq!(field.key(), "audit.fields.user.is_super_admin");
+        assert_eq!(field.english(), "Is super admin");
+    }
+}

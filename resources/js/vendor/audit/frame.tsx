@@ -1,0 +1,58 @@
+import { Head } from '@inertiajs/react';
+import { type ReactNode, useId } from 'react';
+
+import { type MessageKey, useTranslation } from './i18n';
+import { type AuditActor } from './types';
+
+// The frame of the audit log's pages: a header across the full width and the sections below it.
+
+export function PageHeader({
+    title,
+    description,
+    actions,
+}: {
+    title: string;
+    description?: ReactNode;
+    actions?: ReactNode;
+}) {
+    return (
+        <header className="flex flex-wrap items-end justify-between gap-4">
+            <Head title={title} />
+            <div className="grid min-w-0 gap-1">
+                <h1 className="text-xl font-semibold wrap-anywhere">{title}</h1>
+                {description && <div className="text-sm text-muted-foreground">{description}</div>}
+            </div>
+            {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+        </header>
+    );
+}
+
+/** A part of a page below its header, with a title. */
+export function Section({ title, children }: { title: string; children: ReactNode }) {
+    const id = useId();
+
+    return (
+        <section aria-labelledby={id} className="grid gap-3">
+            <h2 id={id} className="text-base font-medium">
+                {title}
+            </h2>
+            {children}
+        </section>
+    );
+}
+
+/** Who made a change, in words: a name, a name with a token, a guest or the system. */
+export function useActorName(): (actor: AuditActor) => string {
+    const { t } = useTranslation();
+
+    return (actor) => {
+        switch (actor.type) {
+            case 'account':
+                return actor.name;
+            case 'token':
+                return t('audit.actor.token', { name: actor.name, token: actor.token_name });
+            default:
+                return t(`audit.actor.${actor.type}` as MessageKey);
+        }
+    };
+}

@@ -1,0 +1,175 @@
+//! Reading the log: newest first, narrowed down as the URL's query or a tool's arguments ask.
+
+use laravel::db::{self, Condition};
+use laravel::pagination::CursorPaginator;
+use laravel::prelude::*;
+use laravel::time::Timestamp;
+use laravel::time::civil::Date;
+use serde::Serialize;
+
+use crate::entry::{AuditEntry, AuditRecord};
+use crate::viewer::{AuditViewer, allowed};
+
+/// How many entries a page lists.
+pub const PER_PAGE: u64 = 50;
+
+/// What the log is narrowed to, as the URL's query asks. A value that doesn't parse is left out, as if it weren't
+/// asked for.
+#[laravel::query]
+#[derive(Debug, Default)]
+pub struct AuditFilter {
+    /// Only what this one did: `kind:id` such as `user:5`, or `guest` or `system`.
+    #[validate(max_length(100))]
+    pub actor: Option<String>,
+    /// Only what happened to this record: `kind:key` such as `user:5`.
+    #[validate(max_length(100))]
+    pub subject: Option<String>,
+    /// Only this action, such as `updated`.
+    #[validate(max_length(64))]
+    pub action: Option<String>,
+    /// Only from this day on.
+    pub from: Option<Date>,
+    /// Only up to this day, the whole day included.
+    pub to: Option<Date>,
+    /// Where the page starts, as the previous page's link says.
+    #[validate(max_length(512))]
+    pub cursor: Option<String>,
+}
+
+/// Whom an `actor` filter names.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub(crate) enum ActorFilter {
+    Account { kind: String, id: i64 },
+    Nobody(&'static str),
+}
+
+impl AuditFilter {
+    pub(crate) fn actor(&self) -> Option<ActorFilter> {
+        match self.actor.as_deref()? {
+            "guest" => Some(ActorFilter::Nobody("guest")),
+            "system" => Some(ActorFilter::Nobody("system")),
+            other => {
+                let (kind, id) = other.split_once(':')?;
+                Some(ActorFilter::Account {
+                    kind: kind.to_owned(),
+                    id: id.parse().ok()?,
+                })
+            }
+        }
+    }
+
+    pub(crate) fn subject(&self) -> Option<(&str, &str)> {
+        self.subject
+            .as_deref()?
+            .split_once(':')
+            .filter(|(kind, key)| !kind.is_empty() && !key.is_empty())
+    }
+
+    /// The filter as it was understood, for the page to show: what didn't parse is `null`.
+    #[cfg(any(feature = "ui", feature = "mcp"))]
+    pub(crate) fn understood(&self) -> Understood {
+        Understood {
+            actor: self.actor().map(|_| self.actor.clone().unwrap_or_default()),
+            subject: self.subject().map(|_| self.subject.clone().unwrap_or_default()),
+            action: self.action.clone(),
+            from: self.from,
+            to: self.to,
+        }
+    }
+
+    fn condition(&self) -> Condition {
+        let mut conditions = Vec::new();
+        match self.actor() {
+            Some(ActorFilter::Account { kind, id }) => {
+                conditions.push(AuditRecord::actor_type.eq(kind) & AuditRecord::actor_id.eq(id));
+            }
+            Some(ActorFilter::Nobody(kind)) => conditions.push(AuditRecord::actor_type.eq(kind)),
+            None => {}
+        }
+        if let Some((kind, key)) = self.subject() {
+            conditions.push(AuditRecord::subject_type.eq(kind.to_owned()) & AuditRecord::subject_id.eq(key.to_owned()));
+        }
+        if let Some(action) = &self.action {
+            conditions.push(AuditRecord::action.eq(action.clone()));
+        }
+        // A day beyond the last moment a timestamp holds: nothing happened from then on, and everything up to then...
+        if let Some(from) = self.from {
+            conditions.push(match start_of(from) {
+                Some(start) => AuditRecord::occurred_at.ge(start),
+                None => db::any(Vec::<Condition>::new()),
+            });
+        }
+        if let Some(end) = self.to.and_then(end_of) {
+            conditions.push(AuditRecord::occurred_at.lt(end));
+        }
+
+        db::all(conditions)
+    }
+}
+
+/// The filter as the page shows it.
+#[cfg(any(feature = "ui", feature = "mcp"))]
+#[derive(Clone, Debug, Serialize)]
+pub(crate) struct Understood {
+    actor: Option<String>,
+    subject: Option<String>,
+    action: Option<String>,
+    from: Option<Date>,
+    to: Option<Date>,
+}
+
+/// A page of the entries `filter` asks for, newest first, [`PER_PAGE`] to a page, for `viewer`: what the page lists,
+/// for an application's own uses.
+///
+/// # Errors
+///
+/// `404` when `viewer` may not read the log, and when the database fails.
+pub async fn list(viewer: &impl AuditViewer, filter: &AuditFilter) -> laravel::Result<CursorPaginator<AuditEntry>> {
+    allowed(viewer).await?;
+
+    let found = AuditRecord::query()
+        .filter(filter.condition())
+        .order_by(AuditRecord::occurred_at.desc())
+        .order_by(AuditRecord::id.desc())
+        .cursor_paginate(PER_PAGE)
+        .cursor(filter.cursor.clone())
+        .await?;
+
+    Ok(found.map(AuditEntry::from))
+}
+
+/// The newest `limit` entries `filter` asks for, for the console, which acts as the operator.
+pub(crate) async fn newest(filter: &AuditFilter, limit: u64) -> laravel::Result<Vec<AuditRecord>> {
+    AuditRecord::query()
+        .filter(filter.condition())
+        .order_by(AuditRecord::occurred_at.desc())
+        .order_by(AuditRecord::id.desc())
+        .limit(limit)
+        .get()
+        .await
+}
+
+/// The entry `id`, for `viewer`.
+///
+/// # Errors
+///
+/// `404` when `viewer` may not read the log, or there is no such entry; and when the database fails.
+pub async fn find(viewer: &impl AuditViewer, id: i64) -> laravel::Result<AuditEntry> {
+    allowed(viewer).await?;
+
+    let record = AuditRecord::query().find(id).await?.or_abort(404)?;
+
+    Ok(record.into())
+}
+
+/// The first moment of `day`, in UTC like every time the log keeps; none for a day beyond the last moment a timestamp
+/// holds.
+fn start_of(day: Date) -> Option<Timestamp> {
+    Some(day.at(0, 0, 0, 0).in_tz("UTC").ok()?.timestamp())
+}
+
+/// The first moment after `day`; none when there is no later one.
+fn end_of(day: Date) -> Option<Timestamp> {
+    start_of(day.tomorrow().ok()?)
+}

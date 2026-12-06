@@ -1,0 +1,277 @@
+# Laravel Rust Audit
+
+An audit log for applications built with [Laravel for Rust](https://laravel.com/rust/docs): who changed what on which record, and when, with the old and new value of each column, kept in the application's own database for as long as it chooses.
+
+This is a community package. It is not made, maintained or endorsed by Laravel. Deutsch: [README.de.md](https://github.com/bastianhenneberg/laravel-rust-audit/blob/main/README.de.md).
+
+```rust,ignore
+use laravel_rust_audit::AuditServiceProvider;
+
+providers.add(AuditServiceProvider::<User>::new().audit::<User>().audit::<Team>());
+routing.web(|route| route.prefix("/admin").group(laravel_rust_audit::routes::<User>));
+```
+
+- **Every watched write, in its transaction.** Creating, updating and deleting a model you name writes an entry inside the same transaction, so a change and its entry are kept or rolled back together.
+- **Only the columns you name.** A model lists the columns that count, by its typed columns, so a misspelt column doesn't compile and a column added later stays out until someone names it. A password goes in as masked: the log keeps that it changed, never what it holds.
+- **Who, not just what.** An entry names the signed-in account, a token and its holder, a guest or the system, by the name they had then, with the request's ID and address.
+- **Your own actions too.** What isn't a model write, such as switching a module on, the application writes with `audit(action)`, its actions declared once and checked when it boots.
+- **Kept for a limited time.** 365 days unless you choose otherwise, deleted daily in batches.
+- **Your users, your rules.** The log knows nothing of roles: your user type says who may read it. To anyone else its pages and tools answer `404`, before they read any input.
+- **Pages, JSON, console and MCP.** The same functions behind the Inertia pages, the JSON answers, the `audit:*` commands and, with `mcp`, the tools for MCP clients.
+
+## Requirements
+
+- Rust 1.99 or newer
+- `laravel-rust` 0.2 with a database driver, and the `features` table (`laravel::feature::table!()`), where the switch of the pages is kept
+- PostgreSQL, MySQL 8.4, MariaDB 11.8 or SQLite; the tests run on all four
+
+| Feature | Default | What it does |
+| --- | --- | --- |
+| `ui` | no | The pages, rendered with Inertia, and `laravel audit:ui`. Without it the same routes answer JSON. |
+| `mcp` | no | The log's tools for MCP clients, on [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.2.3 or newer. |
+
+## 1. Install
+
+```sh
+cargo add laravel-rust-audit                    # recording, JSON routes, console
+cargo add laravel-rust-audit --features ui      # with the pages
+cargo add laravel-rust-audit --features ui,mcp  # and the tools for MCP clients
+```
+
+With `ui`, run `laravel audit:ui` afterwards: it writes the pages into `resources/js` (see [Pages](#pages)). They are built from your application's [shadcn/ui](https://ui.shadcn.com) components `badge` and `button`; while one is missing, the command writes nothing and names the ones to add:
+
+```sh
+npx shadcn@latest add badge button
+```
+
+## 2. Register the provider
+
+```rust,ignore
+use laravel::prelude::*;
+use laravel_rust_audit::{Action, AuditServiceProvider};
+
+pub const MODULE_SWITCHED: Action = Action::new("modules.switched");
+
+Application::configure().with_providers(|providers| {
+    providers.add(
+        AuditServiceProvider::<User>::new()
+            .audit::<User>()
+            .audit::<Team>()
+            .actions(&[MODULE_SWITCHED]),
+    );
+});
+```
+
+`User` is the user type that reads the log and signs in to the pages.
+
+| Setting | What it does |
+| --- | --- |
+| `audit::<M>()` | Writes an entry for each create, update and delete of `M`. |
+| `actions(&[...])` | The actions your application writes itself with `audit`. Each name is lower-case letters, digits and `_` in parts joined by `.`, declared once, and none of the log's own (`created`, `updated`, `deleted`, `audit.switched`); the application doesn't boot otherwise. |
+| `keep_for(duration)` | How long entries are kept, at least 30 days; 365 unless set. |
+| `without_ip()` | Keeps no address of the request a change was made in, only its ID. |
+
+The provider adds a middleware to the `web` group that notes who is signed in, and schedules `audit:prune` daily at 03:23 on one runner, so run your scheduler as usual.
+
+## 3. Migrate
+
+```sh
+laravel migrate
+```
+
+This creates `audit_entries`.
+
+## 4. Say what counts and who may read
+
+Implement `Auditable` for each model the log watches: the name it shows for a record, and the columns it records.
+
+```rust,ignore
+use laravel_rust_audit::{Auditable, Audited};
+
+impl Auditable for User {
+    fn audit_label(&self) -> String {
+        self.name.clone()
+    }
+
+    fn audited() -> Audited<Self> {
+        Audited::columns()
+            .column(User::name)
+            .column(User::email)
+            .column(User::is_super_admin)
+            .masked(User::password)
+    }
+}
+```
+
+A column with its values must hold a type that serializes; a secret such as the framework's `PasswordHash` doesn't, and goes in with `masked`. The log names a model by its morph name (`#[model(morph = "...")]`, by default the struct's name in snake case) and its key.
+
+Implement `AuditViewer` for your user type. The log asks it first on every page, function and tool, so that losing the right takes effect at once:
+
+```rust,ignore
+use laravel_rust_audit::{AuditTerm, AuditViewer};
+use laravel_rust_localization::trans;
+
+impl AuditViewer for User {
+    async fn may_read_audit(&self) -> laravel::Result<bool> {
+        self.has_permission(Permission::AuditView).await
+    }
+
+    fn translate(&self, term: AuditTerm<'_>) -> String {
+        let key = term.key();
+        match trans(&key) {
+            missing if missing == key => term.english(),
+            translated => translated,
+        }
+    }
+}
+```
+
+`translate` gives an action, a kind of record, a column or a tool's description in the reader's language, under the keys `audit.actions.<action>`, `audit.kinds.<kind>`, `audit.fields.<kind>.<field>` and `audit.mcp.<tool>`. Without it the log spells out the names in English: `is_super_admin` becomes `Is super admin`.
+
+## 5. Mount the pages
+
+```rust,ignore
+routing.web(|route| {
+    route.prefix("/admin").group(laravel_rust_audit::routes::<User>);
+});
+```
+
+Under the prefix you choose come `/audit` (the entries, newest first, 50 to a page) and `/audit/{audit_entry}` (one entry). They sign guests in through the framework's `Authenticate`, and answer `404` to anyone `may_read_audit` refuses. A client that asks for JSON gets JSON, with or without `ui`.
+
+The list narrows down by query: `subject=user:5` (one record), `actor=user:5`, `actor=guest` or `actor=system` (who acted), `action=updated`, and `from` and `to` (days, `to` included). What doesn't parse is left out, and shown as such. It pages with a cursor, `next_page_url` and `previous_page_url`, so a page stays as fast on the millionth entry as on the first.
+
+## 6. The switch
+
+The pages are on once installed. The feature flag `audit` hides them for the whole installation:
+
+```sh
+laravel audit:disable
+laravel audit:enable
+```
+
+From your own code, `laravel_rust_audit::activate()`, `deactivate()` and `is_active()` do the same. **Recording never stops**: the switch hides only the pages and the tools, and switching it is itself written to the log, as `audit.switched`.
+
+## Writing your own entries
+
+What isn't a model write, the application writes itself, with an action it declared:
+
+```rust,ignore
+use laravel_rust_audit::{Subject, audit};
+
+audit(MODULE_SWITCHED)
+    .on(Subject::named("module", "crm").labelled("CRM"))
+    .changed("active", false, true)
+    .with("reason", "trial")
+    .await?;
+```
+
+`on` also takes a model (`.on(&team)`). `changed` records a field's old and new value, `masked` only that it changed; a field whose name looks like a secret (`password`, `token`, `api_key`, …) is masked by itself. `with` adds context; a secret's value becomes `[removed]`. Writing an action nobody declared fails.
+
+## Who acted
+
+In a request of the `web` group, the signed-in account, or a guest. In a console command, a scheduled task or a job started from them, the system. A job keeps the actor of the request that queued it.
+
+Code that signs in a caller another way, such as an API token, names them with `act_as`:
+
+```rust,ignore
+use laravel_rust_audit::{Actor, act_as};
+
+act_as(&Actor::Token {
+    kind: "user".to_owned(),
+    id: user.id,
+    name: user.name.clone(),
+    token_id: token.id,
+    token_name: token.name.clone(),
+});
+```
+
+## Privacy
+
+An audit log keeps personal data, so it keeps as little as it can:
+
+- **Only named columns.** A column is recorded only when its model names it; a masked column only as changed.
+- **No secrets in the context.** Values under names that look like secrets become `[removed]`; long texts are shortened to 1000 characters, names to 255.
+- **The address, if you want it.** An entry keeps the request's ID and address, so a change can be traced to a request in the logs; `without_ip()` keeps only the ID.
+- **Names as they were.** An entry keeps the record's and the actor's name at the time, so it stays readable after they are gone, until the entry is deleted at the end of its time.
+- **A limited time.** 365 days unless you choose otherwise; `audit:prune` deletes older entries daily. An entry is deleted as a whole, with its address and names.
+
+Say in your privacy notice what the log keeps, for how long and why.
+
+## Against tampering
+
+The log writes entries and deletes old ones; it never changes one. Give the application's database user `INSERT`, `SELECT` and `DELETE` on `audit_entries`, and no `UPDATE`, so that not even the application can change an entry after the fact. Someone with the database's own rights still can; a log that proves it wasn't touched needs a store outside the database.
+
+## Pages
+
+With the `ui` feature the pages come with the crate. Run `laravel audit:ui` after installing and after every update: it writes them to `resources/js/pages/vendor/audit` and `resources/js/vendor/audit`, replacing what an earlier version wrote, and Vite builds them with your own pages. Check the files in.
+
+The pages draw their list with your application's table. Hand it to them once, around every page:
+
+```tsx
+import { AuditUi } from '@/vendor/audit/ui';
+
+<AuditUi DataTable={DataTable}>{page}</AuditUi>;
+```
+
+The table gets the columns, rows, `query` and filters (`select` and `date`) the pages give it; the links to the pages before and after the pages draw themselves, as a cursor knows no page numbers.
+
+The command replaces and removes only files that start with its line `// Generated by laravel-rust-audit …`. A file of your own where a page goes, or a symbolic link on the way, stops it before it writes anything, with a message naming the path. The pages' wording comes in German and English (`vendor/audit/i18n`); any text can be overridden under the same key in the translations your pages share.
+
+## MCP
+
+With `mcp`, `laravel_rust_audit::mcp::tools(area)` gives the log's tools for one area of your [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) setup: `audit_entries_list` and `audit_entry_show`. Both only read. Put them in an area only the people who may read the log reach, so that nobody else sees them listed.
+
+Your token holder names the person behind a token through `AuditHolder`. A holder who is no person, such as a service account, finds nothing:
+
+```rust,ignore
+use laravel_rust_audit::mcp::AuditHolder;
+
+impl AuditHolder for User {
+    type Viewer = User;
+
+    fn audit_viewer(&self) -> Option<&User> {
+        Some(self)
+    }
+}
+
+let mut tools = my_tools();
+tools.extend(laravel_rust_audit::mcp::tools::<User>(Area::Admin));
+```
+
+Each tool asks `may_read_audit` before it reads its arguments and answers "not found" to anyone who may not read. `audit_entries_list` takes the filters of the page and answers `entries`, `next` (the `cursor` of the following page), `query` and `actions`; `audit_entry_show` takes an `id`.
+
+## Console
+
+| Command | What it does |
+| --- | --- |
+| `audit:list` | Lists the newest entries; `--subject`, `--actor`, `--action` and `--limit` (25) narrow it down. |
+| `audit:enable`, `audit:disable` | Shows or hides the pages and tools for the whole installation. Recording goes on. |
+| `audit:prune` | Deletes entries older than the log keeps, in batches. Scheduled daily. |
+| `audit:ui` | Writes the pages into `resources/js` (with `ui`). |
+
+## Updating
+
+After `cargo update`, run `laravel audit:ui` with `ui`, so the pages in `resources/js` match the new version; `assert_ui_current` fails until you do.
+
+## Limitations
+
+- **Writes without model events aren't recorded.** A bulk `update!` on a query, `insert`, `upsert`, a write inside `model::without_events` or with `.quietly()` fires no event, so the log sees nothing. Write those yourself with `audit`.
+- **A transaction makes it atomic.** Inside a transaction an entry is kept or rolled back with its change. Outside one the change is already stored when the entry is written; should writing the entry fail, the change stays without it. Wrap writes that must be on record in a transaction.
+- **Only what happened.** Refused attempts are not written; the framework's and your logs have those.
+- **Signing in and acting in one request.** The account is noted when the request starts, so what a request does right after signing someone in counts as a guest's.
+- **Other ways in name their caller themselves.** Outside the `web` group, such as behind an API token, the log knows the caller only once that code calls `act_as`; until then an entry names the system.
+
+## Developing
+
+```sh
+cargo clippy --all-targets --all-features --locked -- -D warnings
+cargo test --all-features --locked             # needs a database at DATABASE_URL
+cargo test --no-default-features --locked      # the core alone
+cargo deny check
+scripts/rust-like-ci.sh                        # CI's Rust jobs with the Rust CI pins, in Docker, with its own databases
+npm ci && npm run types:check && npm run check && npm test   # the pages, against stand-ins for shadcn/ui
+```
+
+## License
+
+MIT. See `LICENSE`.

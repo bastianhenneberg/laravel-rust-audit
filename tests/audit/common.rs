@@ -1,0 +1,324 @@
+//! A small application with the audit log watching its users, its pages under `/admin`, and accounts of which
+//! administrators may read it.
+
+#[cfg(feature = "ui")]
+use std::sync::Arc;
+#[cfg(feature = "ui")]
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use laravel::auth::{Authenticatable, RememberToken};
+use laravel::db;
+use laravel::foundation::ApplicationBuilder;
+use laravel::hash::PasswordHash;
+#[cfg(feature = "ui")]
+use laravel::inertia;
+use laravel::model::{self, create, model, update};
+use laravel::testing::prelude::*;
+#[cfg(feature = "ui")]
+use laravel::view::Html;
+
+use laravel_rust_audit::{Action, AuditServiceProvider, AuditViewer, Auditable, Audited, Subject, audit};
+
+laravel::db::migrations!(fn migrations = "tests/migrations");
+
+/// An action of the application's own, declared to the log.
+pub const MODULE_SWITCHED: Action = Action::new("modules.switched");
+
+#[model]
+#[derive(Authenticatable)]
+pub struct User {
+    pub id: i64,
+    pub name: String,
+    pub email: String,
+    #[serde(skip)]
+    pub password: PasswordHash,
+    #[serde(skip)]
+    pub remember_token: Option<RememberToken>,
+    #[default]
+    pub is_admin: bool,
+    /// A column the log doesn't watch.
+    pub note: Option<String>,
+}
+
+impl Auditable for User {
+    fn audit_label(&self) -> String {
+        self.name.clone()
+    }
+
+    fn audited() -> Audited<Self> {
+        Audited::columns()
+            .column(User::name)
+            .column(User::email)
+            .column(User::is_admin)
+            .masked(User::password)
+    }
+}
+
+impl AuditViewer for User {
+    fn may_read_audit(&self) -> impl Future<Output = laravel::Result<bool>> + Send {
+        std::future::ready(Ok(self.is_admin))
+    }
+}
+
+impl User {
+    pub async fn admin() -> laravel::Result<Self> {
+        create!(User {
+            name: "Ada",
+            email: "ada@example.com",
+            password: "secret",
+            is_admin: true
+        })
+        .await
+    }
+
+    pub async fn member() -> laravel::Result<Self> {
+        create!(User {
+            name: "Bob",
+            email: "bob@example.com",
+            password: "secret"
+        })
+        .await
+    }
+}
+
+pub fn provider() -> AuditServiceProvider<User> {
+    AuditServiceProvider::<User>::new()
+        .audit::<User>()
+        .actions(&[MODULE_SWITCHED])
+}
+
+pub fn configure_with(provider: fn() -> AuditServiceProvider<User>) -> ApplicationBuilder {
+    Application::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_migrations(migrations())
+        .with_auth(|auth, _| {
+            auth.session::<model::Users<User>>();
+        })
+        .with_providers(move |providers| {
+            providers.add(provider());
+        })
+        .with_routing(|routing, _| {
+            routing.web(|route| {
+                route.prefix("/admin").group(laravel_rust_audit::routes::<User>);
+                route.post("/rename", rename);
+                route.post("/join", join);
+                route.post("/modules", switch_module);
+            });
+        })
+        .with_middleware(|middleware, _| {
+            #[cfg(feature = "ui")]
+            middleware.web(|web| {
+                web.append(inertia::middleware(Pages));
+            });
+            #[cfg(not(feature = "ui"))]
+            let _ = middleware;
+        })
+        .with_envs([("CACHE_STORE", "database"), ("SESSION_DRIVER", "memory")])
+        .refresh_database()
+}
+
+pub fn configure() -> ApplicationBuilder {
+    configure_with(provider)
+}
+
+pub fn create() -> Application {
+    configure().create()
+}
+
+/// The application keeping no addresses.
+pub fn create_without_ip() -> Application {
+    configure_with(|| provider().without_ip()).create()
+}
+
+/// The page around the log's pages, as small as Inertia lets it be.
+#[cfg(feature = "ui")]
+pub struct Pages;
+
+#[cfg(feature = "ui")]
+impl inertia::Middleware for Pages {
+    fn root_view(&self, page: &inertia::RootPage<'_>) -> laravel::Result<Html> {
+        Ok(Html::raw(format!(
+            "<html><head>{}</head><body>{}</body></html>",
+            page.head(),
+            page.body()
+        )))
+    }
+}
+
+/// The signed-in account renames itself.
+async fn rename(user: Authenticated<User>) -> laravel::Result<StatusCode> {
+    let mut user = User::clone(&user);
+    db::transaction(async |_| update!(user { name: "Ada Lovelace" }).await).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Someone not signed in creates an account.
+async fn join() -> laravel::Result<StatusCode> {
+    create!(User {
+        name: "Eve",
+        email: "eve@example.com",
+        password: "secret"
+    })
+    .await?;
+    Ok(StatusCode::CREATED)
+}
+
+/// A setting that is no model, written to the log by hand.
+async fn switch_module() -> laravel::Result<StatusCode> {
+    audit(MODULE_SWITCHED)
+        .on(Subject::named("module", "crm").labelled("CRM"))
+        .changed("active", false, true)
+        .with("api_key", "sk-123")
+        .with("reason", "trial")
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Counts the queries from now on.
+#[cfg(feature = "ui")]
+pub fn counting_queries() -> Arc<AtomicUsize> {
+    let count = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&count);
+    db::listen(move |_| {
+        counter.fetch_add(1, Ordering::SeqCst);
+    });
+    count
+}
+
+/// The entries' actions, oldest first, with their subjects as `kind:key`.
+pub async fn written() -> laravel::Result<Vec<(String, String)>> {
+    let rows: Vec<(String, String, String)> = db::table("audit_entries")
+        .select(["action", "subject_type", "subject_id"])
+        .order_by("id")
+        .get()
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(action, kind, key)| (action, format!("{kind}:{key}")))
+        .collect())
+}
+
+/// The application with the log's tools for MCP clients, in an area every token holder reaches, so that the tools
+/// alone keep out whoever may not read the log.
+#[cfg(feature = "mcp")]
+pub mod mcp {
+    use laravel::foundation::ApplicationBuilder;
+    use laravel::testing::TestResponse;
+    use laravel::testing::prelude::*;
+    use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider, HasApiTokens, USER};
+    use laravel_rust_audit::mcp::AuditHolder;
+    use laravel_rust_mcp_access::{Access, McpAccessServiceProvider, McpArea, McpHolder, NewToken, Notice, issue};
+    use serde_json::Value;
+
+    use super::{User, configure};
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Audit;
+
+    impl McpArea for Audit {
+        const ALL: &'static [Self] = &[Audit];
+
+        fn ability(self) -> Ability {
+            const AUDIT: Ability = Ability::new("audit", "Audit log").preselected();
+            AUDIT
+        }
+    }
+
+    impl HasApiTokens for User {
+        type Key = i64;
+
+        async fn find_token_holder(kind: &str, id: i64) -> laravel::Result<Option<Self>> {
+            if kind != USER {
+                return Ok(None);
+            }
+            User::query().find(id).await
+        }
+
+        fn token_holder_id(&self) -> i64 {
+            self.id
+        }
+    }
+
+    impl McpHolder for User {
+        type Area = Audit;
+
+        fn holder_name(&self) -> String {
+            self.name.clone()
+        }
+
+        fn may_use_mcp(&self) -> impl Future<Output = laravel::Result<bool>> + Send {
+            std::future::ready(Ok(true))
+        }
+
+        fn may_reach(&self, _: Audit) -> impl Future<Output = laravel::Result<bool>> + Send {
+            std::future::ready(Ok(true))
+        }
+
+        fn translate(&self, notice: Notice) -> String {
+            format!("[{}] {}", notice.key(), notice.english())
+        }
+    }
+
+    /// Robot stands for a holder who is no person, such as a service account.
+    impl AuditHolder for User {
+        type Viewer = User;
+
+        fn audit_viewer(&self) -> Option<&User> {
+            (self.name != "Robot").then_some(self)
+        }
+    }
+
+    pub fn configure_mcp() -> ApplicationBuilder {
+        configure()
+            .with_providers(|providers| {
+                providers.add(
+                    ApiTokensServiceProvider::new::<User>()
+                        .prefix("aud")
+                        .abilities(Abilities::new(laravel_rust_mcp_access::abilities::<Audit>())),
+                );
+                providers.add(McpAccessServiceProvider::new(laravel_rust_audit::mcp::tools::<User>(
+                    Audit,
+                )));
+            })
+            .with_routing(|routing, _| {
+                routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
+            })
+    }
+
+    pub fn create_mcp() -> Application {
+        configure_mcp().create()
+    }
+
+    /// A token of `user`.
+    pub async fn token(user: &User) -> laravel::Result<String> {
+        let new = NewToken {
+            name: "Laptop".to_owned(),
+            access: Access::Read,
+            areas: vec![Audit],
+            expires_in_days: None,
+        };
+        Ok(issue(user, new).await?.plain_text_token.expose().to_owned())
+    }
+
+    /// A JSON-RPC request as an MCP client sends it.
+    pub async fn rpc(app: &Application, token: &str, method: &str, params: Value) -> TestResponse {
+        app.post("/mcp")
+            .header("authorization", format!("Bearer {token}"))
+            .header("mcp-protocol-version", "2025-11-25")
+            .json(json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }))
+            .await
+    }
+
+    /// The result of calling `tool` with `arguments`.
+    pub async fn call(app: &Application, token: &str, tool: &str, arguments: Value) -> Value {
+        let response = rpc(
+            app,
+            token,
+            "tools/call",
+            json!({ "name": tool, "arguments": arguments }),
+        )
+        .await;
+        response.assert_ok();
+        response.json()["result"].take()
+    }
+}

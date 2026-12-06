@@ -1,0 +1,178 @@
+//! The audit log's tools for MCP clients, on laravel-rust-mcp-access: the same as the pages, through the same
+//! functions, for the same people.
+//!
+//! Each tool first asks the application whether the token's holder may read the log, and answers "not found" to anyone
+//! who may not, before it reads its arguments. Both tools only read.
+
+use std::marker::PhantomData;
+use std::sync::Arc;
+
+use laravel::prelude::*;
+use laravel_rust_mcp_access::{Called, Effect, McpHolder, McpRequest, Tool, arguments};
+use serde::Serialize;
+use serde_json::{Map, Value, json};
+
+use crate::listing::{self, AuditFilter};
+use crate::shown::{self, Choice, ShownEntry};
+use crate::viewer::{AuditTerm, AuditViewer, allowed};
+
+/// A holder of MCP tokens who may be someone the log asks: the application's user behind a token.
+///
+/// ```ignore
+/// use laravel_rust_audit::mcp::AuditHolder;
+///
+/// impl AuditHolder for User {
+///     type Viewer = User;
+///
+///     fn audit_viewer(&self) -> Option<&User> {
+///         Some(self)
+///     }
+/// }
+/// ```
+pub trait AuditHolder: McpHolder {
+    /// The application's user, whom the log asks whether they may read it.
+    type Viewer: AuditViewer;
+
+    /// The person behind the token; none for a holder who is no person, such as a service account, whom the tools
+    /// answer "not found".
+    fn audit_viewer(&self) -> Option<&Self::Viewer>;
+}
+
+/// The log's tools, `audit_entries_list` and `audit_entry_show`, in `area` of the application. Put them in an area
+/// only the people who may read the log reach, so that nobody else sees them listed.
+#[must_use]
+pub fn tools<H: AuditHolder>(area: H::Area) -> Vec<Arc<dyn Tool<H>>> {
+    [Action::List, Action::Show]
+        .into_iter()
+        .map(|action| {
+            Arc::new(AuditTool::<H> {
+                action,
+                area,
+                holder: PhantomData,
+            }) as Arc<dyn Tool<H>>
+        })
+        .collect()
+}
+
+#[derive(Clone, Copy)]
+enum Action {
+    List,
+    Show,
+}
+
+impl Action {
+    fn name(self) -> &'static str {
+        match self {
+            Action::List => "audit_entries_list",
+            Action::Show => "audit_entry_show",
+        }
+    }
+
+    fn schema(self) -> Value {
+        match self {
+            Action::List => json!({
+                "type": "object",
+                "properties": {
+                    "subject": { "type": "string", "description": "`kind:key`, such as `user:5`" },
+                    "actor": { "type": "string", "description": "`kind:id` such as `user:5`, or `guest` or `system`" },
+                    "action": { "type": "string" },
+                    "from": { "type": "string", "format": "date" },
+                    "to": { "type": "string", "format": "date" },
+                    "cursor": { "type": "string" },
+                },
+            }),
+            Action::Show => json!({
+                "type": "object",
+                "properties": { "id": { "type": "integer", "minimum": 1 } },
+                "required": ["id"],
+            }),
+        }
+    }
+
+    /// Asks for the right first, then reads the arguments, then does what the page does.
+    async fn run<H: AuditHolder>(self, holder: &H, input: Value) -> laravel::Result<Value> {
+        let viewer = holder.audit_viewer().or_abort(404)?;
+        allowed(viewer).await?;
+        match self {
+            Action::List => {
+                let filter: AuditFilter = arguments(input).await?;
+                let found = listing::list(viewer, &filter).await?;
+                let next = found.next_cursor();
+                answer(&Listed {
+                    entries: found
+                        .into_items()
+                        .into_iter()
+                        .map(|entry| ShownEntry::of(viewer, entry, None))
+                        .collect(),
+                    next,
+                    query: filter.understood(),
+                    actions: shown::actions(viewer).await?,
+                })
+            }
+            Action::Show => {
+                let entry: Entry = arguments(input).await?;
+                let found = listing::find(viewer, entry.id.unwrap_or_default()).await?;
+                answer(&ShownEntry::of(viewer, found, None))
+            }
+        }
+    }
+}
+
+struct AuditTool<H: McpHolder> {
+    action: Action,
+    area: H::Area,
+    holder: PhantomData<fn() -> H>,
+}
+
+impl<H: AuditHolder> Tool<H> for AuditTool<H> {
+    fn name(&self) -> &'static str {
+        self.action.name()
+    }
+
+    fn area(&self) -> H::Area {
+        self.area
+    }
+
+    fn effect(&self) -> Effect {
+        Effect::Reads
+    }
+
+    fn description(&self, user: &H) -> String {
+        let term = AuditTerm::Tool(self.action.name());
+        match user.audit_viewer() {
+            Some(viewer) => viewer.translate(term),
+            None => term.english(),
+        }
+    }
+
+    fn input_schema(&self) -> Map<String, Value> {
+        match self.action.schema() {
+            Value::Object(schema) => schema,
+            _ => Map::new(),
+        }
+    }
+
+    fn call<'a>(&'a self, user: &'a H, arguments: Value, _: &'a McpRequest) -> Called<'a> {
+        Box::pin(self.action.run(user, arguments))
+    }
+}
+
+/// A page of entries for a client: the cursor of the next page instead of a link, which leads nowhere for it.
+#[derive(Serialize)]
+struct Listed {
+    entries: Vec<ShownEntry>,
+    next: Option<String>,
+    query: listing::Understood,
+    actions: Vec<Choice>,
+}
+
+/// The entry a tool shows.
+#[laravel::input]
+struct Entry {
+    #[validate(required, min_value(1))]
+    id: Option<i64>,
+}
+
+fn answer(value: &impl Serialize) -> laravel::Result<Value> {
+    Ok(serde_json::to_value(value)?)
+}

@@ -1,0 +1,147 @@
+//! The log's tools for MCP clients: for the same people as the pages, with the same answers.
+
+use laravel::db;
+use laravel::model::{create, update};
+use laravel::testing::prelude::*;
+use serde_json::Value;
+
+use crate::common::User;
+use crate::common::mcp::{call, create_mcp, rpc, token};
+
+const NOT_FOUND: &str = "[mcp-access.not_found] Not found.";
+
+async fn first_entry() -> laravel::Result<i64> {
+    Ok(db::table("audit_entries")
+        .order_by("id")
+        .value("id")
+        .await?
+        .unwrap_or_default())
+}
+
+#[laravel::test(app = create_mcp)]
+async fn a_client_without_a_token_is_turned_away(app: Application) -> laravel::Result<()> {
+    User::member().await?;
+    let entry = first_entry().await?;
+
+    for (tool, arguments) in [
+        ("audit_entries_list", json!({})),
+        ("audit_entry_show", json!({ "id": entry })),
+    ] {
+        rpc(&app, "", "tools/call", json!({ "name": tool, "arguments": arguments }))
+            .await
+            .assert_unauthorized();
+    }
+
+    Ok(())
+}
+
+#[laravel::test(app = create_mcp)]
+async fn someone_who_may_not_read_finds_nothing_before_their_arguments_are_read(
+    app: Application,
+) -> laravel::Result<()> {
+    let bob = User::member().await?;
+    let robot = create!(User {
+        name: "Robot",
+        email: "robot@example.com",
+        password: "secret",
+        is_admin: true
+    })
+    .await?;
+    let entry = first_entry().await?;
+
+    for holder in [&bob, &robot] {
+        let token = token(holder).await?;
+        for (tool, arguments) in [
+            ("audit_entries_list", json!({})),
+            ("audit_entry_show", json!({ "id": entry })),
+            // Arguments that would be refused tell no more: the right comes first.
+            ("audit_entries_list", json!({ "from": "yesterday" })),
+            ("audit_entry_show", json!({ "id": "x" })),
+            ("audit_entry_show", json!({})),
+        ] {
+            let refused = call(&app, &token, tool, arguments).await;
+            assert_eq!(refused["isError"], json!(true), "{tool}");
+            assert_eq!(refused["content"][0]["text"], json!(NOT_FOUND), "{tool}");
+        }
+    }
+
+    Ok(())
+}
+
+#[laravel::test(app = create_mcp)]
+async fn invalid_arguments_are_named_by_their_field(app: Application) -> laravel::Result<()> {
+    let ada = User::admin().await?;
+    let token = token(&ada).await?;
+
+    for (tool, arguments, field) in [
+        ("audit_entry_show", json!({}), "id"),
+        ("audit_entry_show", json!({ "id": 0 }), "id"),
+        ("audit_entries_list", json!({ "action": "x".repeat(65) }), "action"),
+    ] {
+        let invalid = call(&app, &token, tool, arguments).await;
+        assert_eq!(invalid["isError"], json!(true), "{tool}");
+        assert!(
+            invalid["structuredContent"]["errors"][field][0].is_string(),
+            "{tool}: {invalid}"
+        );
+    }
+    let missing = call(&app, &token, "audit_entry_show", json!({ "id": 999_999 })).await;
+    assert_eq!(missing["content"][0]["text"], json!(NOT_FOUND));
+
+    Ok(())
+}
+
+#[laravel::test(app = create_mcp)]
+async fn the_tools_answer_as_the_pages_do(app: Application) -> laravel::Result<()> {
+    let mut ada = User::admin().await?;
+    update!(ada { name: "Ada Lovelace" }).await?;
+    let token = token(&ada).await?;
+
+    let listed = call(&app, &token, "audit_entries_list", json!({ "action": "updated" })).await;
+    assert_eq!(listed["isError"], json!(false));
+    let listed = &listed["structuredContent"];
+    assert_eq!(listed["entries"].as_array().map(Vec::len), Some(1));
+    assert_eq!(listed["entries"][0]["action_label"], json!("Updated"));
+    assert_eq!(listed["entries"][0]["changes"][0]["label"], json!("Name"));
+    assert_eq!(listed["entries"][0]["href"], Value::Null);
+    assert_eq!(listed["next"], Value::Null);
+    assert_eq!(listed["query"]["action"], json!("updated"));
+
+    let id = listed["entries"][0]["id"].clone();
+    let shown = call(&app, &token, "audit_entry_show", json!({ "id": id })).await;
+    assert_eq!(shown["structuredContent"]["subject"]["label"], json!("Ada Lovelace"));
+    assert_eq!(shown["structuredContent"]["changes"][0]["new"], json!("Ada Lovelace"));
+
+    Ok(())
+}
+
+#[laravel::test(app = create_mcp)]
+async fn the_tools_are_listed_with_what_they_do(app: Application) -> laravel::Result<()> {
+    let ada = User::admin().await?;
+    let token = token(&ada).await?;
+
+    let response = rpc(&app, &token, "tools/list", json!({})).await;
+    response.assert_ok();
+    let tools = response.json()["result"]["tools"].clone();
+    let names: Vec<&str> = tools
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect();
+    assert!(
+        names.contains(&"audit_entries_list") && names.contains(&"audit_entry_show"),
+        "{names:?}"
+    );
+    assert!(
+        tools
+            .as_array()
+            .into_iter()
+            .flatten()
+            .all(|tool| tool["annotations"]["readOnlyHint"] == json!(true)
+                || !tool["name"].as_str().unwrap_or_default().starts_with("audit_")),
+        "{tools}"
+    );
+
+    Ok(())
+}

@@ -1,0 +1,102 @@
+import { render, screen, within } from '@testing-library/react';
+import { describe, expect, it } from 'vite-plus/test';
+
+import Index from '../../pages/vendor/audit/Index';
+import { type MessageKey, messages } from '../../vendor/audit/i18n';
+import { type AuditEntry, type AuditQuery } from '../../vendor/audit/types';
+import { entry, index, inLocale, Ui } from '../ui';
+
+const query: AuditQuery = { actor: null, subject: null, action: null, from: null, to: null };
+
+describe.each(['de', 'en'])('Index (%s)', (locale) => {
+    const t = (key: MessageKey, replace: Record<string, string> = {}) =>
+        Object.entries(replace).reduce(
+            (text, [name, value]) => text.replaceAll(`:${name}`, value),
+            messages[locale][key],
+        );
+
+    function show(props: {
+        entries?: AuditEntry[];
+        pages?: { previous: string | null; next: string | null };
+        query?: AuditQuery;
+    }) {
+        inLocale(locale);
+        render(
+            <Ui>
+                <Index
+                    entries={props.entries ?? [entry]}
+                    pages={props.pages ?? { previous: null, next: null }}
+                    query={props.query ?? query}
+                    actions={[{ value: 'updated', label: 'Updated' }]}
+                    index={index}
+                />
+            </Ui>,
+        );
+    }
+
+    it('lists each entry with links to it, its record and its actor', () => {
+        show({});
+
+        expect(screen.getByRole('heading', { level: 1, name: t('audit.title') })).toBeTruthy();
+        const table = screen.getByRole('table', { name: t('audit.title') });
+        expect(within(table).getByText('Updated')).toBeTruthy();
+        expect(within(table).getByText('Name, Password')).toBeTruthy();
+        const when = within(table).getAllByRole('link')[0];
+        expect(when.getAttribute('href')).toBe('/admin/audit/12');
+        expect(
+            within(table)
+                .getByRole('link', { name: /Ada Lovelace/ })
+                .getAttribute('href'),
+        ).toBe('/admin/audit?subject=user%3A5');
+        expect(within(table).getByRole('link', { name: 'Root' }).getAttribute('href')).toBe(
+            '/admin/audit?actor=user%3A1',
+        );
+        expect(screen.getByLabelText(t('audit.filters.action'))).toBeTruthy();
+        expect(screen.getByLabelText(t('audit.filters.from'))).toBeTruthy();
+        expect(screen.queryByRole('navigation', { name: t('audit.pages.label') })).toBeNull();
+    });
+
+    it('names a guest and the system without a link', () => {
+        show({
+            entries: [
+                { ...entry, id: 1, actor: { type: 'guest' }, actor_reference: null },
+                { ...entry, id: 2, actor: { type: 'system' }, actor_reference: null },
+            ],
+        });
+
+        expect(screen.getByText(t('audit.actor.guest')).closest('a')).toBeNull();
+        expect(screen.getByText(t('audit.actor.system')).closest('a')).toBeNull();
+    });
+
+    it('shows a chosen record as a filter to take away again', () => {
+        show({ query: { ...query, subject: 'user:5', action: 'updated' } });
+
+        const label = t('audit.filters.subject', { subject: 'Ada Lovelace (User)' });
+        expect(screen.getByText(label)).toBeTruthy();
+        expect(
+            screen.getByRole('link', { name: t('audit.filters.remove', { filter: label }) }).getAttribute('href'),
+        ).toBe('/admin/audit?action=updated');
+    });
+
+    it('links the pages before and after', () => {
+        show({ pages: { previous: null, next: '/admin/audit?cursor=abc' } });
+
+        const pages = screen.getByRole('navigation', { name: t('audit.pages.label') });
+        expect(
+            within(pages)
+                .getByRole('button', { name: t('audit.pages.previous') })
+                .hasAttribute('disabled'),
+        ).toBe(true);
+        expect(
+            within(pages)
+                .getByRole('link', { name: t('audit.pages.next') })
+                .getAttribute('href'),
+        ).toBe('/admin/audit?cursor=abc');
+    });
+
+    it('says when there are no entries', () => {
+        show({ entries: [] });
+
+        expect(screen.getByText(t('audit.empty'))).toBeTruthy();
+    });
+});

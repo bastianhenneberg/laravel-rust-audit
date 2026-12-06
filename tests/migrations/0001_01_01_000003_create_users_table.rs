@@ -1,0 +1,15 @@
+use laravel::db::AnyTransaction;
+
+pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+    tx.schema()
+        .create("users", |table| {
+            table.id();
+            table.text("name");
+            table.string("email");
+            table.string("password");
+            table.remember_token();
+            table.boolean("is_admin").default(false);
+            table.string("note").nullable();
+        })
+        .await
+}

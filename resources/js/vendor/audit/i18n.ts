@@ -1,0 +1,114 @@
+import { usePage } from '@inertiajs/react';
+
+type Translations = { [key: string]: string | Translations };
+
+// The audit log's own wording. An application overrides any of it under the same key in the translations it shares
+// with every page, and adds a language the same way.
+const en = {
+    'audit.title': 'Audit log',
+    'audit.description': 'Who changed what on which record, and when. Entries are kept for a limited time.',
+    'audit.columns.when': 'When',
+    'audit.columns.action': 'Action',
+    'audit.columns.subject': 'Record',
+    'audit.columns.actor': 'By',
+    'audit.columns.changes': 'Changed',
+    'audit.filters.action': 'Action',
+    'audit.filters.from': 'From',
+    'audit.filters.to': 'To',
+    'audit.filters.subject': 'Record: :subject',
+    'audit.filters.actor': 'By: :actor',
+    'audit.filters.remove': 'Remove filter :filter',
+    'audit.empty': 'No entries.',
+    'audit.pages.label': 'Pages of the audit log',
+    'audit.pages.previous': 'Newer',
+    'audit.pages.next': 'Older',
+    'audit.actor.guest': 'Guest',
+    'audit.actor.system': 'System',
+    'audit.actor.token': ':name with token “:token”',
+    'audit.entry.back': 'Back to the audit log',
+    'audit.entry.details': 'Details',
+    'audit.entry.when': 'When',
+    'audit.entry.actor': 'By',
+    'audit.entry.subject': 'Record',
+    'audit.entry.request': 'Request',
+    'audit.entry.ip': 'Address',
+    'audit.entry.changes': 'Changes',
+    'audit.entry.field': 'Field',
+    'audit.entry.before': 'Before',
+    'audit.entry.after': 'After',
+    'audit.entry.masked': 'Changed, value not recorded',
+    'audit.entry.none': '—',
+    'audit.entry.no_changes': 'No columns recorded.',
+    'audit.entry.context': 'Context',
+    'audit.entry.of_subject': 'All entries of this record',
+    'audit.entry.of_actor': 'All entries by this account',
+};
+
+export type MessageKey = keyof typeof en;
+
+const de: Record<MessageKey, string> = {
+    'audit.title': 'Änderungsprotokoll',
+    'audit.description':
+        'Wer hat was an welchem Datensatz geändert, und wann. Einträge werden nur befristet aufbewahrt.',
+    'audit.columns.when': 'Zeitpunkt',
+    'audit.columns.action': 'Aktion',
+    'audit.columns.subject': 'Datensatz',
+    'audit.columns.actor': 'Von',
+    'audit.columns.changes': 'Geändert',
+    'audit.filters.action': 'Aktion',
+    'audit.filters.from': 'Von',
+    'audit.filters.to': 'Bis',
+    'audit.filters.subject': 'Datensatz: :subject',
+    'audit.filters.actor': 'Von: :actor',
+    'audit.filters.remove': 'Filter :filter entfernen',
+    'audit.empty': 'Keine Einträge.',
+    'audit.pages.label': 'Seiten des Änderungsprotokolls',
+    'audit.pages.previous': 'Neuere',
+    'audit.pages.next': 'Ältere',
+    'audit.actor.guest': 'Gast',
+    'audit.actor.system': 'System',
+    'audit.actor.token': ':name mit Token „:token“',
+    'audit.entry.back': 'Zurück zum Änderungsprotokoll',
+    'audit.entry.details': 'Einzelheiten',
+    'audit.entry.when': 'Zeitpunkt',
+    'audit.entry.actor': 'Von',
+    'audit.entry.subject': 'Datensatz',
+    'audit.entry.request': 'Anfrage',
+    'audit.entry.ip': 'Adresse',
+    'audit.entry.changes': 'Änderungen',
+    'audit.entry.field': 'Feld',
+    'audit.entry.before': 'Vorher',
+    'audit.entry.after': 'Nachher',
+    'audit.entry.masked': 'Geändert, Wert nicht erfasst',
+    'audit.entry.none': '—',
+    'audit.entry.no_changes': 'Keine Spalten erfasst.',
+    'audit.entry.context': 'Zusammenhang',
+    'audit.entry.of_subject': 'Alle Einträge zu diesem Datensatz',
+    'audit.entry.of_actor': 'Alle Einträge dieses Kontos',
+};
+
+export const messages: Record<string, Record<MessageKey, string>> = { en, de };
+
+function shared(translations: Translations | undefined, key: string): string | undefined {
+    let found: string | Translations | undefined = translations;
+
+    for (const segment of key.split('.')) {
+        found = typeof found === 'object' ? found[segment] : undefined;
+    }
+
+    return typeof found === 'string' ? found : undefined;
+}
+
+export function useTranslation() {
+    const { locale, translations } = usePage<{ locale?: string; translations?: Translations }>().props;
+    const language = locale?.split('-')[0] ?? 'en';
+
+    return {
+        locale: language,
+        t: (key: MessageKey, replace: Record<string, string | number> = {}) =>
+            Object.entries(replace).reduce(
+                (result, [name, value]) => result.replaceAll(`:${name}`, String(value)),
+                shared(translations, key) ?? (messages[language] ?? en)[key],
+            ),
+    };
+}
