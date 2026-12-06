@@ -10,7 +10,7 @@ All notable changes to this crate are documented here. The format follows
 - `audit_deleted(&model)` and `audit_updated(&before, &after)`: an entry for a write by query, which fires no model
   event, with every column the model names, as a watched write has them; `updated` only those whose value differs, and
   `PendingEntry::has_changes` to tell whether any did.
-- The pages show a switch as on or off and a list of texts separated by commas, in the reader's language
+- The pages show a switch as on or off and a list of texts or numbers separated by commas, in the reader's language
   (`audit.values.on`, `audit.values.off`, `audit.values.empty`), instead of `true`, `false` and JSON. Run
   `laravel audit:ui`.
 - An empty value (`null`) shows as no value, as before a create or after a delete, instead of the text `null`.
@@ -27,6 +27,14 @@ All notable changes to this crate are documented here. The format follows
 ### Changed
 
 - The `mcp` feature takes laravel-rust-mcp-access 0.2.4.
+
+### Upgrading
+
+- Every text value of a change now passes through `AuditViewer::translate` as an `AuditTerm::Value` before it is
+  shown. A `translate` that answers each term with its key's translation, and gives back the key when there is none,
+  would show `audit.values.<kind>.<field>.<value>` instead of the value: fall back to `term.english()` for a key
+  without a translation, as the README's example does.
+- Run `laravel audit:ui` for the pages' new way of showing points in time and the names of the context.
 
 ## [0.1.0] - 2026-12-06
 

@@ -11,7 +11,7 @@ const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\
 
 /**
  * A column's value as text in the reader's words, isolated: a switch as on or off, a point in time as `moment` gives
- * it, a list of texts separated by commas, other texts as they are, everything else as JSON.
+ * it, a list of texts or numbers separated by commas, other texts as they are, everything else as JSON.
  */
 export function shown(value: unknown, t: (key: ValueWord) => string, locale: string): string {
     if (typeof value === 'string' && TIMESTAMP.test(value)) {
@@ -20,7 +20,7 @@ export function shown(value: unknown, t: (key: ValueWord) => string, locale: str
     if (typeof value === 'boolean') {
         return isolated(t(value ? 'audit.values.on' : 'audit.values.off'));
     }
-    if (Array.isArray(value) && value.every((item) => typeof item === 'string')) {
+    if (Array.isArray(value) && value.every((item) => typeof item === 'string' || typeof item === 'number')) {
         return isolated(value.length === 0 ? t('audit.values.empty') : value.join(', '));
     }
 

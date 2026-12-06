@@ -92,12 +92,12 @@ describe.each(['de', 'en'])('Show (%s)', (locale) => {
         expect(screen.queryByText(/true|false|null/)).toBeNull();
     });
 
-    it("shows points in time and the names of the context in the reader's words", () => {
+    it("shows points in time, the names of the context in the reader's words and lists of numbers as a list", () => {
         const expires = '2027-03-06T19:12:55.118635Z';
         show({
             ...entry,
             changes: [{ field: 'expires_at', label: 'Expires', old: null, new: expires, masked: false }],
-            context: { token_id: 7, note: 'trial' },
+            context: { token_id: 7, note: 'trial', batch_ids: [3, 4] },
             context_labels: { token_id: locale === 'de' ? 'Token-Kennung' : 'Token ID' },
         });
 
@@ -110,6 +110,7 @@ describe.each(['de', 'en'])('Show (%s)', (locale) => {
         const context = screen.getByRole('region', { name: t('audit.entry.context') });
         expect(within(context).getByText(locale === 'de' ? 'Token-Kennung' : 'Token ID')).toBeTruthy();
         expect(within(context).getByText('note')).toBeTruthy();
+        expect(within(context).getByText(isolated('3, 4'))).toBeTruthy();
     });
 
     it('keeps text from the data from turning the text around it', () => {
