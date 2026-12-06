@@ -147,7 +147,11 @@ impl<U: AuditViewer> ServiceProvider for AuditServiceProvider<U> {
         app.discover(env!("CARGO_CRATE_NAME"));
         app.schedule().command("audit:prune").daily_at("03:23").on_one_runner();
         app.middleware().web(|web| {
+            web.append(actor::NoteOrigin);
             web.append(actor::Identify::<U>::new());
+        });
+        app.middleware().api(|api| {
+            api.append(actor::NoteOrigin);
         });
         for (_, watch) in &self.watched {
             watch(app.events());

@@ -184,6 +184,26 @@ async fn a_guest_and_the_system_are_named_as_such(app: Application) -> laravel::
 }
 
 #[laravel::test(app = common::create)]
+async fn an_api_request_keeps_its_id_and_names_nobody_until_told(app: Application) -> laravel::Result<()> {
+    app.post("/api/sign-ups")
+        .header("x-request-id", "req-api")
+        .await
+        .assert_created();
+    let admin = User::admin().await?;
+    let eve: i64 = User::query().filter(User::name.eq("Eve")).pluck(User::id).await?[0];
+
+    let filter = AuditFilter {
+        subject: Some(format!("user:{eve}")),
+        ..AuditFilter::default()
+    };
+    let signed_up = laravel_rust_audit::list(&admin, &filter).await?.into_items();
+    assert_eq!(signed_up[0].actor, Actor::System);
+    assert_eq!(signed_up[0].request_id.as_deref(), Some("req-api"));
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn a_token_names_its_holder_and_itself(_app: Application) -> laravel::Result<()> {
     let ada = User::admin().await?;
     act_as(&Actor::Token {

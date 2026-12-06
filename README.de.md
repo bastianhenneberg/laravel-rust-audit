@@ -71,7 +71,7 @@ Application::configure().with_providers(|providers| {
 | `keep_for(dauer)` | Wie lange Einträge aufbewahrt werden, mindestens 30 Tage; ohne Angabe 365. |
 | `without_ip()` | Bewahrt keine Adresse der Anfrage auf, nur ihre ID. |
 
-Der Provider hängt an die Gruppe `web` eine Middleware, die sich merkt, wer angemeldet ist, und plant `audit:prune` täglich um 03:23 auf einem Runner; der Scheduler läuft also wie gewohnt.
+Der Provider hängt an die Gruppen `web` und `api` eine Middleware, die sich ID und Adresse der Anfrage merkt, und in der Gruppe `web`, wer angemeldet ist; über die ID gehört ein Eintrag zu den Logs der Anfrage und zu dem, was andere Pakete wie laravel-rust-mcp-access dazu festgehalten haben. Er plant `audit:prune` täglich um 03:23 auf einem Runner; der Scheduler läuft also wie gewohnt.
 
 ## 3. Migrieren
 
@@ -238,7 +238,7 @@ let mut tools = my_tools();
 tools.extend(laravel_rust_audit::mcp::tools::<User>(Area::Admin));
 ```
 
-Jedes Werkzeug fragt `may_read_audit`, bevor es seine Argumente liest, und antwortet allen, die nicht lesen dürfen, mit „nicht gefunden“. `audit_entries_list` nimmt die Filter der Seite und antwortet mit `entries`, `next` (der `cursor` der nächsten Seite), `query` und `actions`; `audit_entry_show` nimmt eine `id`.
+Jedes Werkzeug fragt `may_read_audit`, bevor es seine Argumente liest, und antwortet allen, die nicht lesen dürfen, mit „nicht gefunden“. `audit_entries_list` nimmt die Filter der Seite und antwortet mit `entries`, `next` (der `cursor` der nächsten Seite), `query` und `actions`; `audit_entry_show` nimmt eine `id`. Die Beschreibungen der Werkzeuge sind `AuditTerm::Tool`-Begriffe, die `AuditHolder::describe` übersetzt, ohne Weiteres über `translate` der Person; wer es überschreibt, beschreibt sie auch einem Dienstkonto in seiner Sprache.
 
 ## Konsole
 

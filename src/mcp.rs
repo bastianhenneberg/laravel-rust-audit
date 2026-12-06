@@ -36,6 +36,14 @@ pub trait AuditHolder: McpHolder {
     /// The person behind the token; none for a holder who is no person, such as a service account, whom the tools
     /// answer "not found".
     fn audit_viewer(&self) -> Option<&Self::Viewer>;
+
+    /// A tool's description in the holder's language: the person's translation, or the English without one.
+    fn describe(&self, term: AuditTerm<'_>) -> String {
+        match self.audit_viewer() {
+            Some(viewer) => viewer.translate(term),
+            None => term.english(),
+        }
+    }
 }
 
 /// The log's tools, `audit_entries_list` and `audit_entry_show`, in `area` of the application. Put them in an area
@@ -138,11 +146,7 @@ impl<H: AuditHolder> Tool<H> for AuditTool<H> {
     }
 
     fn description(&self, user: &H) -> String {
-        let term = AuditTerm::Tool(self.action.name());
-        match user.audit_viewer() {
-            Some(viewer) => viewer.translate(term),
-            None => term.english(),
-        }
+        user.describe(AuditTerm::Tool(self.action.name()))
     }
 
     fn input_schema(&self) -> Map<String, Value> {

@@ -91,7 +91,26 @@ impl Origin {
     }
 }
 
-/// Notes who is signed in, and where the request came from, before the rest of the `web` group runs.
+/// Notes where a request of the `web` or `api` group came from: its ID, which ties an entry to the request's logs
+/// and to what other packages logged about it, and its address, unless the application keeps none.
+pub(crate) struct NoteOrigin;
+
+impl Middleware for NoteOrigin {
+    async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
+        let keeps_ip = laravel::resolve::<Settings>().await?.keeps_ip;
+        let origin = Origin {
+            // The framework keeps at most 128 characters of a client's ID, as the column does.
+            request_id: request.id().map(str::to_owned),
+            ip: keeps_ip.then(|| request.ip().to_string()),
+        };
+        laravel::context::add_hidden(ORIGIN, &origin);
+
+        Ok(next.run(request).await)
+    }
+}
+
+/// Notes who is signed in, before the rest of the `web` group runs. Only there: in the `api` group a guard of its
+/// own signs the caller in later, and the code behind it names them with [`act_as`].
 pub(crate) struct Identify<U>(PhantomData<fn() -> U>);
 
 impl<U> Identify<U> {
@@ -111,14 +130,6 @@ impl<U: AuditViewer> Middleware for Identify<U> {
             None => Actor::Guest,
         };
         act_as(&actor);
-
-        let keeps_ip = laravel::resolve::<Settings>().await?.keeps_ip;
-        let origin = Origin {
-            // The framework keeps at most 128 characters of a client's ID, as the column does.
-            request_id: request.id().map(str::to_owned),
-            ip: keeps_ip.then(|| request.ip().to_string()),
-        };
-        laravel::context::add_hidden(ORIGIN, &origin);
 
         Ok(next.run(request).await)
     }

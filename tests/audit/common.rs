@@ -104,6 +104,9 @@ pub fn configure_with(provider: fn() -> AuditServiceProvider<User>) -> Applicati
                 route.post("/join", join);
                 route.post("/modules", switch_module);
             });
+            routing.api(|route| {
+                route.post("/sign-ups", join);
+            });
         })
         .with_middleware(|middleware, _| {
             #[cfg(feature = "ui")]
