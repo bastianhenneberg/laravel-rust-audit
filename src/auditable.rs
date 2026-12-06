@@ -123,6 +123,24 @@ impl<M: Model> Audited<M> {
             .collect()
     }
 
+    /// The columns recorded with their values that differ between `before` and `after`. Masked ones can't be compared.
+    pub(crate) fn compared(&self, before: &M, after: &M) -> Vec<(&'static str, Recorded)> {
+        self.columns
+            .iter()
+            .filter_map(|column| {
+                let values = column.values.as_ref()?;
+                let (old, new) = (values.now(before), values.now(after));
+                (old != new).then_some((
+                    column.name,
+                    Recorded::Set {
+                        old: Some(old),
+                        new: Some(new),
+                    },
+                ))
+            })
+            .collect()
+    }
+
     /// The recorded columns among `changes`, with their old and new values, or masked.
     pub(crate) fn updated(&self, model: &M, changes: &Changes<M>) -> Vec<(&'static str, Recorded)> {
         self.columns

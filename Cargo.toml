@@ -1,6 +1,6 @@
 [package]
 name = "laravel-rust-audit"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.99"
 description = "An audit log for Laravel for Rust applications: who changed what on which record, when, with the old and new values."
@@ -45,7 +45,7 @@ tracing = "0.1"
 ts-rs = { version = "12", optional = true }
 # The sibling package for MCP (MIT): tokens, areas and the protocol, which the audit log's tools plug into rather
 # than speaking MCP themselves. Only with the `mcp` feature.
-laravel-rust-mcp-access = { version = "0.2.3", optional = true }
+laravel-rust-mcp-access = { version = "0.2.4", optional = true }
 
 [features]
 # The audit log's pages, rendered with Inertia, and `laravel audit:ui`. Without it the same routes answer JSON.

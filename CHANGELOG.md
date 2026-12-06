@@ -3,6 +3,24 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## [0.1.1] - unreleased
+
+### Added
+
+- `audit_deleted(&model)` and `audit_updated(&before, &after)`: an entry for a write by query, which fires no model
+  event, with every column the model names, as a watched write has them; `updated` only those whose value differs, and
+  `PendingEntry::has_changes` to tell whether any did.
+- The pages show a switch as on or off and a list of texts separated by commas, in the reader's language
+  (`audit.values.on`, `audit.values.off`, `audit.values.empty`), instead of `true`, `false` and JSON. Run
+  `laravel audit:ui`.
+- An empty value (`null`) shows as no value, as before a create or after a delete, instead of the text `null`.
+- The README shows how a package's events, such as those of laravel-rust-permissions, laravel-rust-api-tokens and
+  laravel-rust-mcp-access, become entries.
+
+### Changed
+
+- The `mcp` feature takes laravel-rust-mcp-access 0.2.4.
+
 ## [0.1.0] - 2026-12-06
 
 ### Added

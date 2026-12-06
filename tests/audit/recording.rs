@@ -3,7 +3,7 @@
 use laravel::db;
 use laravel::model::{self, create, update};
 use laravel::testing::prelude::*;
-use laravel_rust_audit::{Actor, AuditFilter, Subject, act_as, audit};
+use laravel_rust_audit::{Actor, AuditFilter, Subject, act_as, audit, audit_deleted, audit_updated};
 use serde_json::Value;
 
 use crate::common::{self, MODULE_SWITCHED, User, written};
@@ -194,6 +194,47 @@ async fn writes_without_model_events_are_not_recorded(_app: Application) -> lara
     model::without_events(async { update!(found { name: "Bobby" }).await }).await?;
 
     assert_eq!(written().await?.len(), 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn writes_by_query_are_recorded_with_every_column_the_model_names(_app: Application) -> laravel::Result<()> {
+    let bob = User::member().await?;
+    let mut renamed = bob.clone();
+    renamed.name = "Robert".to_owned();
+    renamed.is_admin = true;
+    renamed.note = Some("private".to_owned());
+
+    let unchanged = audit_updated(&bob, &bob);
+    assert!(!unchanged.has_changes());
+    let updated = audit_updated(&bob, &renamed);
+    assert!(updated.has_changes());
+    updated.masked("password").await?;
+    audit_deleted(&renamed).await?;
+
+    let admin = User::admin().await?;
+    let updated = entry(&admin, "updated").await?;
+    assert_eq!(updated.subject.label, "Robert");
+    assert_eq!(
+        changes(&updated),
+        json!([
+            { "field": "name", "old": "Bob", "new": "Robert" },
+            { "field": "is_admin", "old": false, "new": true },
+            { "field": "password", "masked": true },
+        ])
+    );
+    let deleted = entry(&admin, "deleted").await?;
+    assert_eq!(deleted.subject.reference(), format!("user:{}", bob.id));
+    assert_eq!(
+        changes(&deleted),
+        json!([
+            { "field": "name", "old": "Robert" },
+            { "field": "email", "old": "bob@example.com" },
+            { "field": "is_admin", "old": true },
+            { "field": "password", "masked": true },
+        ])
+    );
 
     Ok(())
 }

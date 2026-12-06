@@ -32,6 +32,31 @@ pub fn audit(action: Action) -> NewEntry {
     NewEntry { action }
 }
 
+/// Starts an entry that `model` was deleted, with every column the log records of it as it was: for a delete that
+/// fires no model event, such as one on a query. Read the rows before deleting them.
+///
+/// ```ignore
+/// let gone = User::query().filter(User::is_active.eq(false)).get().await?;
+/// User::query().filter(User::is_active.eq(false)).delete().await?;
+/// for user in &gone {
+///     laravel_rust_audit::audit_deleted(user).await?;
+/// }
+/// ```
+pub fn audit_deleted<M: Auditable>(model: &M) -> PendingEntry {
+    PendingEntry::of(Action::DELETED, model, M::audited().deleted(model))
+}
+
+/// Starts an entry that `before` changed to `after`, with each column the log records whose value differs.
+///
+/// For an update that fires no model event, such as `update!` on a query that returns the rows. A masked column can't
+/// be compared and is left out; name it with [`masked`](PendingEntry::masked) when it changed.
+///
+/// Awaiting an entry without any changed column writes it all the same; ask [`has_changes`](PendingEntry::has_changes)
+/// first where nothing may have changed.
+pub fn audit_updated<M: Auditable>(before: &M, after: &M) -> PendingEntry {
+    PendingEntry::of(Action::UPDATED, after, M::audited().compared(before, after))
+}
+
 /// An entry that still needs its record: call [`on`](NewEntry::on).
 #[derive(Debug)]
 #[must_use = "an entry is written only when it is awaited"]
@@ -62,6 +87,24 @@ pub struct PendingEntry {
 }
 
 impl PendingEntry {
+    fn of<M: Auditable>(action: Action, model: &M, changes: Vec<(&'static str, Recorded)>) -> Self {
+        Self {
+            action,
+            subject: Subject::of(model),
+            changes: changes
+                .into_iter()
+                .map(|(field, recorded)| FieldChange::of(field, recorded))
+                .collect(),
+            context: Map::new(),
+        }
+    }
+
+    /// Whether the entry names any changed column yet.
+    #[must_use]
+    pub fn has_changes(&self) -> bool {
+        !self.changes.is_empty()
+    }
+
     /// `field` changed from `old` to `new`. A field whose name marks a secret, such as `password` or `api_key`, is
     /// recorded only as changed.
     pub fn changed(mut self, field: &str, old: impl Serialize, new: impl Serialize) -> Self {

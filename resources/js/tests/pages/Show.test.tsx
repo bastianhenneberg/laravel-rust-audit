@@ -69,6 +69,29 @@ describe.each(['de', 'en'])('Show (%s)', (locale) => {
         expect(within(context).getByText(isolated('trial'))).toBeTruthy();
     });
 
+    it("shows switches as on and off and lists as words, in the reader's language", () => {
+        show({
+            ...entry,
+            changes: [
+                { field: 'is_active', label: 'Active', old: true, new: false, masked: false },
+                { field: 'roles', label: 'Roles', old: [], new: ['Sales', 'Support'], masked: false },
+                { field: 'pending_email', label: 'New address', old: null, new: 'ada@example.com', masked: false },
+            ],
+            context: { areas: ['crm'] },
+        });
+
+        const changes = screen.getByRole('region', { name: t('audit.entry.changes') });
+        const [active, roles, pending] = within(changes).getAllByRole('listitem');
+        expect(within(active).getByText(isolated(t('audit.values.on')))).toBeTruthy();
+        expect(within(active).getByText(isolated(t('audit.values.off')))).toBeTruthy();
+        expect(within(roles).getByText(isolated(t('audit.values.empty')))).toBeTruthy();
+        expect(within(roles).getByText(isolated('Sales, Support'))).toBeTruthy();
+        expect(within(pending).getByText(t('audit.entry.none'))).toBeTruthy();
+        const context = screen.getByRole('region', { name: t('audit.entry.context') });
+        expect(within(context).getByText(isolated('crm'))).toBeTruthy();
+        expect(screen.queryByText(/true|false|null/)).toBeNull();
+    });
+
     it('keeps text from the data from turning the text around it', () => {
         // A row that came in past the server's cleaning: U+202E would turn "(User 5)" around, U+2069 would end an
         // isolation early.

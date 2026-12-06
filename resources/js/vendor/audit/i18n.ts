@@ -46,6 +46,9 @@ const en = {
     'audit.entry.context': 'Context',
     'audit.entry.of_subject': 'All entries of this record',
     'audit.entry.of_actor': 'All entries by this account',
+    'audit.values.on': 'On',
+    'audit.values.off': 'Off',
+    'audit.values.empty': 'None',
 };
 
 export type MessageKey = keyof typeof en;
@@ -93,6 +96,9 @@ const de: Record<MessageKey, string> = {
     'audit.entry.context': 'Zusammenhang',
     'audit.entry.of_subject': 'Alle Einträge zu diesem Datensatz',
     'audit.entry.of_actor': 'Alle Einträge dieses Kontos',
+    'audit.values.on': 'An',
+    'audit.values.off': 'Aus',
+    'audit.values.empty': 'Keine',
 };
 
 export const messages: Record<string, Record<MessageKey, string>> = { en, de };

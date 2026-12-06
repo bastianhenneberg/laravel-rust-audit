@@ -4,8 +4,20 @@ export function moment(locale: string, iso: string): string {
     return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'medium' }).format(new Date(iso));
 }
 
-/** A column's value as text, isolated: texts as they are, everything else as JSON. */
-export function shown(value: unknown): string {
+type ValueWord = 'audit.values.on' | 'audit.values.off' | 'audit.values.empty';
+
+/**
+ * A column's value as text in the reader's words, isolated: a switch as on or off, a list of texts separated by
+ * commas, other texts as they are, everything else as JSON.
+ */
+export function shown(value: unknown, t: (key: ValueWord) => string): string {
+    if (typeof value === 'boolean') {
+        return isolated(t(value ? 'audit.values.on' : 'audit.values.off'));
+    }
+    if (Array.isArray(value) && value.every((item) => typeof item === 'string')) {
+        return isolated(value.length === 0 ? t('audit.values.empty') : value.join(', '));
+    }
+
     return isolated(typeof value === 'string' ? value : JSON.stringify(value));
 }
 

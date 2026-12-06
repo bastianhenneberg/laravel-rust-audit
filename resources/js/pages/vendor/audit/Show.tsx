@@ -92,7 +92,7 @@ export default function Show({ entry, index }: ShowProps) {
                         {Object.entries(entry.context).map(([name, value]) => (
                             <div key={name} className="contents">
                                 <dt className="font-mono text-sm text-muted-foreground">{name}</dt>
-                                <dd className="font-mono text-sm wrap-anywhere">{shown(value)}</dd>
+                                <dd className="font-mono text-sm wrap-anywhere">{shown(value, t)}</dd>
                             </div>
                         ))}
                     </dl>
@@ -105,9 +105,10 @@ export default function Show({ entry, index }: ShowProps) {
 /** One column: its value before and after, side by side from a tablet on, below each other on a phone. */
 function Change({ change }: { change: AuditShownChange }) {
     const { t } = useTranslation();
-    const value = (present: boolean, value: unknown) =>
-        present ? (
-            <span className="font-mono text-sm wrap-anywhere">{shown(value)}</span>
+    // No value, before a create or after a delete, and a value that was empty show alike...
+    const value = (value: unknown) =>
+        value !== undefined && value !== null ? (
+            <span className="font-mono text-sm wrap-anywhere">{shown(value, t)}</span>
         ) : (
             <span className="text-sm text-muted-foreground">{t('audit.entry.none')}</span>
         );
@@ -121,11 +122,11 @@ function Change({ change }: { change: AuditShownChange }) {
                 <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <div className="grid gap-1">
                         <dt className="text-xs text-muted-foreground">{t('audit.entry.before')}</dt>
-                        <dd>{value('old' in change, change.old)}</dd>
+                        <dd>{value(change.old)}</dd>
                     </div>
                     <div className="grid gap-1">
                         <dt className="text-xs text-muted-foreground">{t('audit.entry.after')}</dt>
-                        <dd>{value('new' in change, change.new)}</dd>
+                        <dd>{value(change.new)}</dd>
                     </div>
                 </dl>
             )}

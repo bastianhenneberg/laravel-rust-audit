@@ -60,7 +60,7 @@ pub use actor::{Actor, act_as};
 pub use auditable::{Auditable, Audited};
 pub use entry::{AuditEntry, FieldChange, Subject};
 pub use listing::{AuditFilter, PER_PAGE, find, list};
-pub use record::{NewEntry, PendingEntry, audit};
+pub use record::{NewEntry, PendingEntry, audit, audit_deleted, audit_updated};
 pub use switch::{activate, deactivate, is_active};
 #[cfg(feature = "ui")]
 pub use ui::assert_ui_current;
