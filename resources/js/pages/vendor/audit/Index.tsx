@@ -89,6 +89,7 @@ export default function Index({ entries, pages, query, actions, index }: IndexPr
                         id: 'action',
                         header: t('audit.columns.action'),
                         cell: (entry) => <Badge variant="outline">{entry.action_label}</Badge>,
+                        showFrom: 'sm',
                     },
                     {
                         id: 'subject',
@@ -99,7 +100,10 @@ export default function Index({ entries, pages, query, actions, index }: IndexPr
                                 className="grid min-w-0 gap-0.5 underline-offset-4 hover:underline"
                             >
                                 <span className="font-medium wrap-anywhere">{entry.subject.label}</span>
-                                <span className="text-xs text-muted-foreground">{entry.subject.kind_label}</span>
+                                <span className="text-xs text-muted-foreground">
+                                    {entry.subject.kind_label}
+                                    <span className="sm:hidden"> · {entry.action_label}</span>
+                                </span>
                             </Link>
                         ),
                     },
