@@ -73,6 +73,22 @@ impl<M: Model> Audited<M> {
         self
     }
 
+    /// The names of the recorded columns, in the order they were named, such as for a test that every one has a
+    /// label in each language.
+    #[must_use]
+    pub fn names(&self) -> Vec<&'static str> {
+        self.columns.iter().map(|column| column.name).collect()
+    }
+
+    /// The columns recorded with their values whose names mark a secret, such as `two_factor_secret`: they belong in
+    /// [`masked`](Audited::masked).
+    pub(crate) fn open_secrets(&self) -> impl Iterator<Item = &'static str> {
+        self.columns
+            .iter()
+            .filter(|column| column.values.is_some() && crate::stored::is_secret(column.name))
+            .map(|column| column.name)
+    }
+
     /// Every recorded column of `model` as it is now, as a create stores it: `new` with its value, or masked.
     pub(crate) fn created(&self, model: &M) -> Vec<(&'static str, Recorded)> {
         self.columns

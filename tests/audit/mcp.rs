@@ -3,10 +3,11 @@
 use laravel::db;
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
+use laravel_rust_audit::{Actor, AuditFilter};
 use serde_json::Value;
 
 use crate::common::User;
-use crate::common::mcp::{call, create_mcp, rpc, token};
+use crate::common::mcp::{call, create_mcp, rpc, token, writing_token};
 
 const NOT_FOUND: &str = "[mcp-access.not_found] Not found.";
 
@@ -142,6 +143,35 @@ async fn the_tools_are_listed_with_what_they_do(app: Application) -> laravel::Re
                 || !tool["name"].as_str().unwrap_or_default().starts_with("audit_")),
         "{tools}"
     );
+
+    Ok(())
+}
+
+#[laravel::test(app = create_mcp)]
+async fn a_change_through_mcp_names_the_tokens_holder_and_the_token(app: Application) -> laravel::Result<()> {
+    let bob = User::member().await?;
+    let token = writing_token(&bob).await?;
+
+    let answer = call(&app, &token, "users_promote_self", json!({})).await;
+    assert_eq!(answer["isError"], json!(false), "{answer}");
+
+    let promoted = AuditFilter {
+        action: Some("updated".to_owned()),
+        ..AuditFilter::default()
+    };
+    let bob = User::query().find(bob.id).await?.unwrap();
+    let entries = laravel_rust_audit::list(&bob, &promoted).await?.into_items();
+    assert_eq!(entries.len(), 1);
+    assert!(
+        matches!(
+            &entries[0].actor,
+            Actor::Token { kind, id, name, token_name, .. }
+                if kind == "user" && *id == bob.id && name == "Bob" && token_name == "Laptop"
+        ),
+        "{:?}",
+        entries[0].actor
+    );
+    assert!(entries[0].request_id.is_some());
 
     Ok(())
 }

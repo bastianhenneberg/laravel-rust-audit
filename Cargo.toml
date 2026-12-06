@@ -37,8 +37,12 @@ laravel-rust = { version = "0.2.0", default-features = false, features = ["datab
 serde = { version = "1", features = ["derive"] }
 # serde_json (MIT/Apache-2.0) comes with the framework: an entry keeps its changes and context as JSON documents.
 serde_json = "1"
-# The framework logs through tracing (MIT) and brings it along: a warning when an entry is written without an actor.
+# The framework logs through tracing (MIT) and brings it along: how many entries a prune deleted, and a value that
+# can't be stored.
 tracing = "0.1"
+# ts-rs (MIT), as laravel-rust-monitor, laravel-rust-permissions and the application's own page types: the types the
+# pages show, in TypeScript. Only with the `typescript` feature.
+ts-rs = { version = "12", optional = true }
 # The sibling package for MCP (MIT): tokens, areas and the protocol, which the audit log's tools plug into rather
 # than speaking MCP themselves. Only with the `mcp` feature.
 laravel-rust-mcp-access = { version = "0.2.3", optional = true }
@@ -48,6 +52,8 @@ laravel-rust-mcp-access = { version = "0.2.3", optional = true }
 ui = ["laravel-rust/inertia"]
 # The audit log's tools for MCP clients, on laravel-rust-mcp-access.
 mcp = ["dep:laravel-rust-mcp-access"]
+# `ts_rs::TS` for the types the pages show, with an `Audit` prefix (`AuditActor`, `AuditEntry`, …).
+typescript = ["dep:ts-rs"]
 
 [dev-dependencies]
 # The tokens the MCP tests sign in with, as an application issues them.

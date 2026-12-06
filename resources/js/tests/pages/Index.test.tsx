@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vite-plus/test';
 
 import Index from '../../pages/vendor/audit/Index';
 import { type MessageKey, messages } from '../../vendor/audit/i18n';
-import { type AuditEntry, type AuditQuery } from '../../vendor/audit/types';
+import { type AuditShownEntry, type AuditQuery } from '../../vendor/audit/types';
 import { entry, index, inLocale, Ui } from '../ui';
 
 const query: AuditQuery = { actor: null, subject: null, action: null, from: null, to: null };
@@ -16,7 +16,7 @@ describe.each(['de', 'en'])('Index (%s)', (locale) => {
         );
 
     function show(props: {
-        entries?: AuditEntry[];
+        entries?: AuditShownEntry[];
         pages?: { previous: string | null; next: string | null };
         query?: AuditQuery;
     }) {
@@ -56,16 +56,26 @@ describe.each(['de', 'en'])('Index (%s)', (locale) => {
         expect(screen.queryByRole('navigation', { name: t('audit.pages.label') })).toBeNull();
     });
 
-    it('names a guest and the system without a link', () => {
+    it('names who is no account without a link', () => {
         show({
             entries: [
                 { ...entry, id: 1, actor: { type: 'guest' }, actor_reference: null },
                 { ...entry, id: 2, actor: { type: 'system' }, actor_reference: null },
+                { ...entry, id: 3, actor: { type: 'console', command: 'audit:disable' }, actor_reference: null },
+                { ...entry, id: 4, actor: { type: 'console', command: null }, actor_reference: null },
+                { ...entry, id: 5, actor: { type: 'schedule', task: 'reports.send' }, actor_reference: null },
             ],
         });
 
-        expect(screen.getByText(t('audit.actor.guest')).closest('a')).toBeNull();
-        expect(screen.getByText(t('audit.actor.system')).closest('a')).toBeNull();
+        for (const name of [
+            t('audit.actor.guest'),
+            t('audit.actor.system'),
+            t('audit.actor.console_command', { command: 'audit:disable' }),
+            t('audit.actor.console'),
+            t('audit.actor.schedule', { task: 'reports.send' }),
+        ]) {
+            expect(screen.getByText(name).closest('a')).toBeNull();
+        }
     });
 
     it('shows a chosen record as a filter to take away again', () => {

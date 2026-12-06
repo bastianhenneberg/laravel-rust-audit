@@ -1,11 +1,11 @@
 //! An audit log for Laravel for Rust applications: who changed what on which record, when, with the old and new
 //! values.
 //!
-//! The log watches the models an application names and writes an entry inside the transaction that changes them, so
-//! a change and its entry are kept or rolled back together. What isn't a model write, such as a setting or a write
-//! that skips model events, the application writes with [`audit`]. Entries name who acted (an account, a token, a
-//! guest or the system), keep only the columns the model names, and are kept for 365 days unless the application
-//! chooses otherwise.
+//! The log watches the models an application names and writes an entry inside the transaction that changes them:
+//! inside `db::transaction`, a change and its entry are kept or rolled back together; outside one the change is
+//! stored first. What isn't a model write, such as a setting or a write that skips model events, the application
+//! writes with [`audit`]. Entries name who acted ([`Actor`]), keep only the columns the model names, and are kept for
+//! 365 days unless the application chooses otherwise.
 //!
 //! ```ignore
 //! use laravel::prelude::*;
@@ -42,6 +42,8 @@ mod settings;
 mod shown;
 mod stored;
 mod switch;
+#[cfg(all(test, feature = "typescript", feature = "ui"))]
+mod typescript;
 #[cfg(feature = "ui")]
 mod ui;
 mod viewer;
@@ -56,7 +58,6 @@ use laravel::prelude::*;
 pub use action::Action;
 pub use actor::{Actor, act_as};
 pub use auditable::{Auditable, Audited};
-pub use commands::prune_before;
 pub use entry::{AuditEntry, FieldChange, Subject};
 pub use listing::{AuditFilter, PER_PAGE, find, list};
 pub use record::{NewEntry, PendingEntry, audit};
@@ -78,6 +79,7 @@ pub struct AuditServiceProvider<U> {
     settings: Settings,
     declared: Vec<Action>,
     watched: Vec<(&'static str, Watch)>,
+    open_secrets: Vec<String>,
     viewer: PhantomData<fn() -> U>,
 }
 
@@ -89,9 +91,14 @@ impl<U> AuditServiceProvider<U> {
         Self::default()
     }
 
-    /// Watch `M`: an entry for each create, update and delete, with the columns [`Auditable::audited`] names.
+    /// Watch `M`: an entry for each create, update and delete, with the columns [`Auditable::audited`] names. A column
+    /// recorded with its values whose name marks a secret, such as `api_token`, keeps the application from starting:
+    /// it belongs in [`Audited::masked`].
     #[must_use]
     pub fn audit<M: Auditable>(mut self) -> Self {
+        let kind = M::META.morph;
+        self.open_secrets
+            .extend(M::audited().open_secrets().map(|column| format!("{kind}.{column}")));
         self.settings.kinds.insert(M::META.morph);
         self.watched.push((M::META.morph, record::watch::<M>));
         self
@@ -127,6 +134,7 @@ impl<U> Default for AuditServiceProvider<U> {
             settings: Settings::default(),
             declared: Vec::new(),
             watched: Vec::new(),
+            open_secrets: Vec::new(),
             viewer: PhantomData,
         }
     }
@@ -152,16 +160,35 @@ impl<U: AuditViewer> ServiceProvider for AuditServiceProvider<U> {
         });
         app.middleware().api(|api| {
             api.append(actor::NoteOrigin);
+            api.append(actor::Anonymous);
         });
+        actor::watch_schedule(app.events());
         for (_, watch) in &self.watched {
             watch(app.events());
         }
     }
 
     fn boot(&self, _: &Container) -> impl Future<Output = laravel::Result<()>> + Send {
+        std::future::ready(
+            self.fault()
+                .map_or(Ok(()), |fault| Err(laravel::abort_with(500, fault))),
+        )
+    }
+}
+
+impl<U: AuditViewer> AuditServiceProvider<U> {
+    /// The first thing wrong with what the application chose, which keeps it from starting.
+    fn fault(&self) -> Option<String> {
+        if let Some(fault) = entry::actor_kind_fault(U::META.morph) {
+            return Some(format!("the audit log's user kind `{}` {fault}", U::META.morph));
+        }
+        if let Some(column) = self.open_secrets.first() {
+            return Some(format!(
+                "the audited column `{column}` looks like a secret; record it with `Audited::masked`"
+            ));
+        }
         let kinds: Vec<&'static str> = self.watched.iter().map(|(kind, _)| *kind).collect();
-        let fault = self.settings.fault(&self.declared, &kinds);
-        std::future::ready(fault.map_or(Ok(()), |fault| Err(laravel::abort_with(500, fault))))
+        self.settings.fault(&self.declared, &kinds)
     }
 }
 

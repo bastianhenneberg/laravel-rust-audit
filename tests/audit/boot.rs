@@ -1,7 +1,8 @@
 //! What the application declares is checked when it boots, not when an entry is written.
 
+use laravel::model::model;
 use laravel::testing::prelude::*;
-use laravel_rust_audit::{Action, AuditServiceProvider};
+use laravel_rust_audit::{Action, AuditServiceProvider, Auditable, Audited};
 
 use crate::common::{self, MODULE_SWITCHED, User};
 
@@ -29,7 +30,10 @@ async fn a_malformed_or_twice_declared_action_stops_the_boot() {
             "isn't lower-case letters",
         ),
         (|| common::provider().actions(&[MODULE_SWITCHED]), "is declared twice"),
-        (|| common::provider().actions(&[Action::UPDATED]), "is declared twice"),
+        (
+            || common::provider().actions(&[Action::UPDATED]),
+            "is one of the log's own",
+        ),
     ] {
         let error = boot_fault(provider).await.expect("booting should fail");
         assert!(error.contains(fault), "{error}");
@@ -50,4 +54,32 @@ async fn entries_are_kept_for_at_least_thirty_days() {
         .await
         .expect("booting should fail");
     assert!(error.contains("at least 30 days"), "{error}");
+}
+
+#[model]
+pub struct Device {
+    pub id: i64,
+    pub name: String,
+    pub api_token: String,
+}
+
+impl Auditable for Device {
+    fn audit_label(&self) -> String {
+        self.name.clone()
+    }
+
+    fn audited() -> Audited<Self> {
+        Audited::columns().column(Device::name).column(Device::api_token)
+    }
+}
+
+#[laravel::test]
+async fn a_secret_recorded_with_its_values_stops_the_boot() {
+    let error = boot_fault(|| common::provider().audit::<Device>())
+        .await
+        .expect("booting should fail");
+    assert!(
+        error.contains("`device.api_token` looks like a secret; record it with `Audited::masked`"),
+        "{error}"
+    );
 }

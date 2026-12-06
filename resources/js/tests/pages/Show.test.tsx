@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vite-plus/test';
 
 import Show from '../../pages/vendor/audit/Show';
 import { type MessageKey, messages } from '../../vendor/audit/i18n';
-import { type AuditEntry } from '../../vendor/audit/types';
+import { type AuditShownEntry } from '../../vendor/audit/types';
 import { entry, index, inLocale, Ui } from '../ui';
 
 describe.each(['de', 'en'])('Show (%s)', (locale) => {
@@ -13,7 +13,7 @@ describe.each(['de', 'en'])('Show (%s)', (locale) => {
             messages[locale][key],
         );
 
-    function show(shown: AuditEntry = entry) {
+    function show(shown: AuditShownEntry = entry) {
         inLocale(locale);
         render(
             <Ui>

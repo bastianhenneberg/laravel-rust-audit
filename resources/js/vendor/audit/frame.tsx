@@ -41,7 +41,7 @@ export function Section({ title, children }: { title: string; children: ReactNod
     );
 }
 
-/** Who made a change, in words: a name, a name with a token, a guest or the system. */
+/** Who made a change, in words: a name, a name with a token, a guest, the console, a scheduled task or the system. */
 export function useActorName(): (actor: AuditActor) => string {
     const { t } = useTranslation();
 
@@ -51,6 +51,12 @@ export function useActorName(): (actor: AuditActor) => string {
                 return actor.name;
             case 'token':
                 return t('audit.actor.token', { name: actor.name, token: actor.token_name });
+            case 'console':
+                return actor.command
+                    ? t('audit.actor.console_command', { command: actor.command })
+                    : t('audit.actor.console');
+            case 'schedule':
+                return t('audit.actor.schedule', { task: actor.task });
             default:
                 return t(`audit.actor.${actor.type}` as MessageKey);
         }

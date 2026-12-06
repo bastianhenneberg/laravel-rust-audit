@@ -10,7 +10,8 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
             table.string("subject_type").length(32);
             table.string("subject_id").length(64);
             table.string("subject_label");
-            // Who changed it: `guest` and `system` name nobody; anyone else by kind and id, with the name they had...
+            // Who changed it: `guest` and `system` name nobody, `console` the command where known, `schedule` the task;
+            // an account by kind and id, with the name it had...
             table.string("actor_type").length(32);
             table.big_integer("actor_id").nullable();
             table.string("actor_label").nullable();
@@ -22,15 +23,22 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
             table.string("request_id").length(128).nullable();
             table.string("ip").length(45).nullable();
 
+            let account = col("actor_type").ne("guest")
+                & col("actor_type").ne("system")
+                & col("actor_type").ne("console")
+                & col("actor_type").ne("schedule");
             table.check(
                 "audit_entries_actor_check",
                 ((col("actor_type").eq("guest") | col("actor_type").eq("system"))
                     & col("actor_id").is_null()
                     & col("actor_label").is_null())
-                    | (col("actor_type").ne("guest")
-                        & col("actor_type").ne("system")
-                        & col("actor_id").is_not_null()
-                        & col("actor_label").is_not_null()),
+                    | (col("actor_type").eq("console") & col("actor_id").is_null())
+                    | (col("actor_type").eq("schedule") & col("actor_id").is_null() & col("actor_label").is_not_null())
+                    | (account & col("actor_id").is_not_null() & col("actor_label").is_not_null()),
+            );
+            table.check(
+                "audit_entries_token_holder_check",
+                col("token_id").is_null() | col("actor_id").is_not_null(),
             );
             table.check(
                 "audit_entries_token_check",

@@ -3,10 +3,10 @@
 use laravel::db;
 use laravel::model::{self, create, update};
 use laravel::testing::prelude::*;
-use laravel_rust_audit::{Actor, AuditFilter, act_as};
+use laravel_rust_audit::{Actor, AuditFilter, Subject, act_as, audit};
 use serde_json::Value;
 
-use crate::common::{self, User, written};
+use crate::common::{self, MODULE_SWITCHED, User, written};
 
 /// The one entry of `action`, as the pages and the JSON answer show it.
 async fn entry(admin: &User, action: &str) -> laravel::Result<laravel_rust_audit::AuditEntry> {
@@ -122,6 +122,71 @@ async fn an_entry_is_rolled_back_with_its_change(_app: Application) -> laravel::
 }
 
 #[laravel::test(app = common::create)]
+async fn a_change_inside_a_transaction_goes_when_its_entry_fails(_app: Application) -> laravel::Result<()> {
+    // `system` names nobody, so no entry may name an account of that kind, and writing it fails.
+    act_as(&Actor::account("system", 1, "Impostor"));
+
+    let failed: laravel::Result<User> = db::transaction(async |_| User::member().await).await;
+
+    let error = failed.expect_err("the entry fails");
+    assert!(error.to_string().contains("actor kind `system`"), "{error}");
+    assert_eq!(User::query().count().await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn outside_a_transaction_a_change_stays_when_its_entry_fails(_app: Application) -> laravel::Result<()> {
+    act_as(&Actor::token("x".repeat(33), 1, "Impostor", 7, "Laptop"));
+
+    let _failed: laravel::Error = User::member().await.expect_err("the entry fails");
+
+    // The framework saves the row before the entry is written; only a transaction takes both back.
+    assert_eq!(User::query().count().await?, 1);
+    assert_eq!(written().await?, []);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_job_acts_as_whoever_dispatched_it(app: Application) -> laravel::Result<()> {
+    let ada = User::admin().await?;
+
+    app.post("/rename-later").acting_as(&ada).await.assert_status(202);
+
+    let renamed = entry(&ada, "updated").await?;
+    assert_eq!(renamed.subject.label, "Ada Byron");
+    assert_eq!(renamed.actor, Actor::account("user", ada.id, "Ada"));
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_scheduled_task_is_named_with_the_task(app: Application) -> laravel::Result<()> {
+    User::member().await?;
+
+    app.command("schedule:run").await.assert_successful();
+
+    let admin = User::query().filter(User::is_admin.eq(true)).first().await?.unwrap();
+    let promoted = entry(&admin, "updated").await?;
+    assert!(
+        matches!(&promoted.actor, Actor::Schedule { task, .. } if task == "audit_tests.promote"),
+        "{:?}",
+        promoted.actor
+    );
+    let by_schedule = AuditFilter {
+        actor: Some("schedule".to_owned()),
+        ..AuditFilter::default()
+    };
+    assert_eq!(
+        laravel_rust_audit::list(&admin, &by_schedule).await?.into_items().len(),
+        1
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn writes_without_model_events_are_not_recorded(_app: Application) -> laravel::Result<()> {
     let bob = User::member().await?;
     update!(User::query().filter(User::id.eq(bob.id)) { name: "Robert" }).await?;
@@ -144,14 +209,7 @@ async fn the_signed_in_account_and_its_request_are_recorded(app: Application) ->
         .assert_no_content();
 
     let renamed = entry(&ada, "updated").await?;
-    assert_eq!(
-        renamed.actor,
-        Actor::Account {
-            kind: "user".to_owned(),
-            id: ada.id,
-            name: "Ada".to_owned()
-        }
-    );
+    assert_eq!(renamed.actor, Actor::account("user", ada.id, "Ada"));
     assert_eq!(renamed.request_id.as_deref(), Some("req-rename"));
     // The test client sends from 127.0.0.1.
     assert_eq!(renamed.ip.as_deref(), Some("127.0.0.1"));
@@ -160,7 +218,7 @@ async fn the_signed_in_account_and_its_request_are_recorded(app: Application) ->
 }
 
 #[laravel::test(app = common::create)]
-async fn a_guest_and_the_system_are_named_as_such(app: Application) -> laravel::Result<()> {
+async fn a_guest_and_the_console_are_named_as_such(app: Application) -> laravel::Result<()> {
     app.post("/join").await.assert_created();
     let admin = User::admin().await?;
 
@@ -169,8 +227,12 @@ async fn a_guest_and_the_system_are_named_as_such(app: Application) -> laravel::
         ..AuditFilter::default()
     };
     let created = laravel_rust_audit::list(&admin, &filter).await?.into_items();
-    // Newest first: the administrator made in the test itself, then Eve by a guest.
-    assert_eq!(created[0].actor, Actor::System);
+    // Newest first: the administrator made in the test itself, where no server or worker runs, then Eve by a guest.
+    assert!(
+        matches!(created[0].actor, Actor::Console { command: None, .. }),
+        "{:?}",
+        created[0].actor
+    );
     assert_eq!(created[1].actor, Actor::Guest);
     assert_eq!(created[1].subject.label, "Eve");
 
@@ -184,7 +246,7 @@ async fn a_guest_and_the_system_are_named_as_such(app: Application) -> laravel::
 }
 
 #[laravel::test(app = common::create)]
-async fn an_api_request_keeps_its_id_and_names_nobody_until_told(app: Application) -> laravel::Result<()> {
+async fn an_api_request_keeps_its_id_and_is_a_guest_until_told(app: Application) -> laravel::Result<()> {
     app.post("/api/sign-ups")
         .header("x-request-id", "req-api")
         .await
@@ -197,7 +259,7 @@ async fn an_api_request_keeps_its_id_and_names_nobody_until_told(app: Applicatio
         ..AuditFilter::default()
     };
     let signed_up = laravel_rust_audit::list(&admin, &filter).await?.into_items();
-    assert_eq!(signed_up[0].actor, Actor::System);
+    assert_eq!(signed_up[0].actor, Actor::Guest);
     assert_eq!(signed_up[0].request_id.as_deref(), Some("req-api"));
 
     Ok(())
@@ -206,13 +268,7 @@ async fn an_api_request_keeps_its_id_and_names_nobody_until_told(app: Applicatio
 #[laravel::test(app = common::create)]
 async fn a_token_names_its_holder_and_itself(_app: Application) -> laravel::Result<()> {
     let ada = User::admin().await?;
-    act_as(&Actor::Token {
-        kind: "user".to_owned(),
-        id: ada.id,
-        name: "Ada".to_owned(),
-        token_id: 7,
-        token_name: "Laptop".to_owned(),
-    });
+    act_as(&Actor::token("user", ada.id, "Ada", 7, "Laptop"));
     User::member().await?;
 
     let by_ada = AuditFilter {
@@ -245,6 +301,67 @@ async fn an_application_writes_its_own_actions_without_secrets(app: Application)
         serde_json::to_value(&switched.context)?,
         json!({ "api_key": "[removed]", "reason": "trial" })
     );
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn secrets_are_masked_on_every_way_in(_app: Application) -> laravel::Result<()> {
+    audit(MODULE_SWITCHED)
+        .on(Subject::named("module", "crm"))
+        .changed("password", "old-secret", "new-secret")
+        .changed("two_factor_recovery_codes", ["a"], ["b"])
+        .changed(
+            "settings",
+            json!({ "api_key": "sk-old", "theme": "warm" }),
+            json!({ "api_key": "sk-new" }),
+        )
+        .with("config", json!({ "nested": { "password": "hunter2" }, "area": "crm" }))
+        .await?;
+    let admin = User::admin().await?;
+
+    let switched = entry(&admin, "modules.switched").await?;
+    assert_eq!(
+        changes(&switched),
+        json!([
+            { "field": "password", "masked": true },
+            { "field": "two_factor_recovery_codes", "masked": true },
+            { "field": "settings", "old": { "api_key": "[removed]", "theme": "warm" }, "new": { "api_key": "[removed]" } },
+        ])
+    );
+    assert_eq!(
+        serde_json::to_value(&switched.context)?,
+        json!({ "config": { "nested": { "password": "[removed]" }, "area": "crm" } })
+    );
+    let stored: Vec<db::Json<Value>> = db::table("audit_entries").pluck("changes").await?;
+    let stored = serde_json::to_string(&stored.into_iter().map(|changes| changes.0).collect::<Vec<_>>())?;
+    assert!(!stored.contains("secret") && !stored.contains("sk-"), "{stored}");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn an_account_kind_that_names_nobody_or_does_not_fit_is_refused(_app: Application) -> laravel::Result<()> {
+    for kind in ["guest", "system", "console", "schedule", "Users", &"x".repeat(33)] {
+        act_as(&Actor::account(kind, 1, "Impostor"));
+        let refused = audit(MODULE_SWITCHED).on(Subject::named("module", "crm")).await;
+        let error = refused.expect_err("an impostor kind is refused");
+        assert!(error.to_string().contains("audit actor kind"), "{kind}: {error}");
+    }
+    assert_eq!(written().await?, []);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_functions_refuse_whoever_may_not_read(_app: Application) -> laravel::Result<()> {
+    let bob = User::member().await?;
+    let entry: i64 = db::table("audit_entries").value("id").await?.unwrap_or_default();
+
+    let listed = laravel_rust_audit::list(&bob, &AuditFilter::default()).await;
+    assert_eq!(listed.expect_err("Bob may not read").status(), 404);
+    let found = laravel_rust_audit::find(&bob, entry).await;
+    assert_eq!(found.expect_err("Bob may not read").status(), 404);
 
     Ok(())
 }
@@ -300,6 +417,7 @@ async fn a_long_value_is_shortened_and_kept_readable(_app: Application) -> larav
 #[laravel::test(app = common::create)]
 async fn the_table_refuses_an_actor_that_doesnt_fit_its_type(_app: Application) -> laravel::Result<()> {
     let row = |actor_type: &str, actor_id: Option<i64>, actor_label: Option<&str>, token: Option<i64>| {
+        let token_name = token.map(|_| "Laptop");
         db::values! {
             occurred_at: laravel::now().timestamp(),
             action: "created",
@@ -310,6 +428,7 @@ async fn the_table_refuses_an_actor_that_doesnt_fit_its_type(_app: Application) 
             actor_id: actor_id,
             actor_label: actor_label,
             token_id: token,
+            token_name: token_name,
             changes: db::Json(Vec::<Value>::new()),
         }
     };
@@ -318,16 +437,25 @@ async fn the_table_refuses_an_actor_that_doesnt_fit_its_type(_app: Application) 
         row("guest", Some(1), None, None),
         row("system", None, Some("Ada"), None),
         row("user", None, Some("Ada"), None),
-        row("user", Some(1), Some("Ada"), Some(7)),
+        row("user", None, Some("Ada"), Some(7)),
+        row("console", None, None, Some(7)),
+        row("console", Some(1), Some("audit:disable"), None),
+        row("schedule", None, None, None),
     ] {
         let _refused: laravel::Error = db::table("audit_entries")
             .insert(refused)
             .await
             .expect_err("the table refuses it");
     }
-    db::table("audit_entries")
-        .insert(row("user", Some(1), Some("Ada"), None))
-        .await?;
+    for kept in [
+        row("user", Some(1), Some("Ada"), None),
+        row("user", Some(1), Some("Ada"), Some(7)),
+        row("console", None, None, None),
+        row("console", None, Some("audit:disable"), None),
+        row("schedule", None, Some("audit:prune"), None),
+    ] {
+        db::table("audit_entries").insert(kept).await?;
+    }
 
     Ok(())
 }

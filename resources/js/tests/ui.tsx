@@ -2,7 +2,7 @@ import { usePage } from '@inertiajs/react';
 import { type ReactNode } from 'react';
 import { vi } from 'vite-plus/test';
 
-import { type AuditEntry } from '../vendor/audit/types';
+import { type AuditShownEntry } from '../vendor/audit/types';
 import { type AuditTableProps, AuditUi } from '../vendor/audit/ui';
 
 // A plain table in place of the application's: the tests check the audit log's pages, not how an application draws
@@ -67,7 +67,7 @@ export function inLocale(locale: string) {
 
 export const index = '/admin/audit';
 
-export const entry: AuditEntry = {
+export const entry: AuditShownEntry = {
     id: 12,
     occurred_at: '2026-12-06T10:00:00Z',
     action: 'updated',

@@ -7,11 +7,11 @@ import { Button } from '@/components/ui/button';
 import { moment, withQuery } from '../../../vendor/audit/format';
 import { PageHeader, useActorName } from '../../../vendor/audit/frame';
 import { useTranslation } from '../../../vendor/audit/i18n';
-import { type AuditChoice, type AuditEntry, type AuditQuery } from '../../../vendor/audit/types';
+import { type AuditChoice, type AuditShownEntry, type AuditQuery } from '../../../vendor/audit/types';
 import { useDataTable } from '../../../vendor/audit/ui';
 
 interface IndexProps {
-    entries: AuditEntry[];
+    entries: AuditShownEntry[];
     pages: { previous: string | null; next: string | null };
     query: AuditQuery;
     actions: AuditChoice[];
@@ -160,14 +160,14 @@ function PageLink({ href, children }: { href: string | null; children: string })
 }
 
 /** The record's name from an entry on the page, or its reference when none is. */
-function subjectOf(entries: AuditEntry[], reference: string): string {
+function subjectOf(entries: AuditShownEntry[], reference: string): string {
     const entry = entries.find((entry) => entry.subject.reference === reference);
 
     return entry ? `${entry.subject.label} (${entry.subject.kind_label})` : reference;
 }
 
 /** The account's name from an entry on the page, or its reference when none is. */
-function actorOf(entries: AuditEntry[], reference: string): string {
+function actorOf(entries: AuditShownEntry[], reference: string): string {
     const actor = entries.find((entry) => entry.actor_reference === reference)?.actor;
 
     return actor && 'name' in actor ? actor.name : reference;

@@ -7,10 +7,10 @@ import { Button } from '@/components/ui/button';
 import { moment, shown, withQuery } from '../../../vendor/audit/format';
 import { PageHeader, Section, useActorName } from '../../../vendor/audit/frame';
 import { useTranslation } from '../../../vendor/audit/i18n';
-import { type AuditChange, type AuditEntry } from '../../../vendor/audit/types';
+import { type AuditShownChange, type AuditShownEntry } from '../../../vendor/audit/types';
 
 interface ShowProps {
-    entry: AuditEntry;
+    entry: AuditShownEntry;
     index: string;
 }
 
@@ -100,7 +100,7 @@ export default function Show({ entry, index }: ShowProps) {
 }
 
 /** One column: its value before and after, side by side from a tablet on, below each other on a phone. */
-function Change({ change }: { change: AuditChange }) {
+function Change({ change }: { change: AuditShownChange }) {
     const { t } = useTranslation();
     const value = (present: boolean, value: unknown) =>
         present ? (

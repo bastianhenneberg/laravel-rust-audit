@@ -7,7 +7,7 @@ use laravel::time::Timestamp;
 use laravel::time::civil::Date;
 use serde::Serialize;
 
-use crate::entry::{AuditEntry, AuditRecord};
+use crate::entry::{AuditEntry, AuditRecord, NO_ACCOUNT};
 use crate::viewer::{AuditViewer, allowed};
 
 /// How many entries a page lists.
@@ -18,7 +18,7 @@ pub const PER_PAGE: u64 = 50;
 #[laravel::query]
 #[derive(Debug, Default)]
 pub struct AuditFilter {
-    /// Only what this one did: `kind:id` such as `user:5`, or `guest` or `system`.
+    /// Only what this one did: `kind:id` such as `user:5`, or `guest`, `console`, `schedule` or `system`.
     #[validate(max_length(100))]
     pub actor: Option<String>,
     /// Only what happened to this record: `kind:key` such as `user:5`.
@@ -46,17 +46,15 @@ pub(crate) enum ActorFilter {
 
 impl AuditFilter {
     pub(crate) fn actor(&self) -> Option<ActorFilter> {
-        match self.actor.as_deref()? {
-            "guest" => Some(ActorFilter::Nobody("guest")),
-            "system" => Some(ActorFilter::Nobody("system")),
-            other => {
-                let (kind, id) = other.split_once(':')?;
-                Some(ActorFilter::Account {
-                    kind: kind.to_owned(),
-                    id: id.parse().ok()?,
-                })
-            }
+        let actor = self.actor.as_deref()?;
+        if let Some(nobody) = NO_ACCOUNT.iter().find(|nobody| **nobody == actor) {
+            return Some(ActorFilter::Nobody(nobody));
         }
+        let (kind, id) = actor.split_once(':')?;
+        Some(ActorFilter::Account {
+            kind: kind.to_owned(),
+            id: id.parse().ok()?,
+        })
     }
 
     pub(crate) fn subject(&self) -> Option<(&str, &str)> {
@@ -111,11 +109,14 @@ impl AuditFilter {
 /// The filter as the page shows it.
 #[cfg(any(feature = "ui", feature = "mcp"))]
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "AuditQuery"))]
 pub(crate) struct Understood {
     actor: Option<String>,
     subject: Option<String>,
     action: Option<String>,
+    #[cfg_attr(feature = "typescript", ts(as = "Option<String>"))]
     from: Option<Date>,
+    #[cfg_attr(feature = "typescript", ts(as = "Option<String>"))]
     to: Option<Date>,
 }
 

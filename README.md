@@ -11,9 +11,9 @@ providers.add(AuditServiceProvider::<User>::new().audit::<User>().audit::<Team>(
 routing.web(|route| route.prefix("/admin").group(laravel_rust_audit::routes::<User>));
 ```
 
-- **Every watched write, in its transaction.** Creating, updating and deleting a model you name writes an entry inside the same transaction, so a change and its entry are kept or rolled back together.
-- **Only the columns you name.** A model lists the columns that count, by its typed columns, so a misspelt column doesn't compile and a column added later stays out until someone names it. A password goes in as masked: the log keeps that it changed, never what it holds.
-- **Who, not just what.** An entry names the signed-in account, a token and its holder, a guest or the system, by the name they had then, with the request's ID and address.
+- **Every watched write, with its transaction.** Creating, updating and deleting a model you name writes an entry inside the transaction that makes the change, so inside `db::transaction` a change and its entry are kept or rolled back together. Wrap writes that must be on record in one (see [Limitations](#limitations)).
+- **Only the columns you name.** A model lists the columns that count, by its typed columns, so a misspelt column doesn't compile and a column added later stays out until someone names it. A password goes in as masked: the log keeps that it changed, never what it holds. A column whose name looks like a secret but is recorded with its values keeps the application from starting.
+- **Who, not just what.** An entry names the signed-in account, a token and its holder, a guest, the console, a scheduled task or the system, by the name they had then, with the request's ID and address.
 - **Your own actions too.** What isn't a model write, such as switching a module on, the application writes with `audit(action)`, its actions declared once and checked when it boots.
 - **Kept for a limited time.** 365 days unless you choose otherwise, deleted daily in batches.
 - **Your users, your rules.** The log knows nothing of roles: your user type says who may read it. To anyone else its pages and tools answer `404`, before they read any input.
@@ -28,7 +28,8 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_audit::routes::<Us
 | Feature | Default | What it does |
 | --- | --- | --- |
 | `ui` | no | The pages, rendered with Inertia, and `laravel audit:ui`. Without it the same routes answer JSON. |
-| `mcp` | no | The log's tools for MCP clients, on [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.2.3 or newer. |
+| `mcp` | no | The log's tools for MCP clients, on [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.2.3 or newer, and `mcp::attributed`, which names a token's holder for every tool. |
+| `typescript` | no | `ts_rs::TS` for the types the pages show, with an `Audit` prefix (`AuditActor`, `AuditEntry`, …). |
 
 ## 1. Install
 
@@ -36,6 +37,7 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_audit::routes::<Us
 cargo add laravel-rust-audit                    # recording, JSON routes, console
 cargo add laravel-rust-audit --features ui      # with the pages
 cargo add laravel-rust-audit --features ui,mcp  # and the tools for MCP clients
+cargo add laravel-rust-audit --features ui,mcp,typescript  # and the page types for your own TypeScript
 ```
 
 With `ui`, run `laravel audit:ui` afterwards: it writes the pages into `resources/js` (see [Pages](#pages)). They are built from your application's [shadcn/ui](https://ui.shadcn.com) components `badge` and `button`; while one is missing, the command writes nothing and names the ones to add:
@@ -71,7 +73,7 @@ Application::configure().with_providers(|providers| {
 | `keep_for(duration)` | How long entries are kept, at least 30 days; 365 unless set. |
 | `without_ip()` | Keeps no address of the request a change was made in, only its ID. |
 
-The provider adds middleware to the `web` and `api` groups that notes the request's ID and address, and in the `web` group who is signed in; the ID ties an entry to the request's logs and to what other packages, such as laravel-rust-mcp-access, logged about it. It schedules `audit:prune` daily at 03:23 on one runner, so run your scheduler as usual.
+The provider adds middleware to the `web` and `api` groups that notes the request's ID and address, and in the `web` group who is signed in; it names a scheduled task's entries after the task; the ID ties an entry to the request's logs and to what other packages, such as laravel-rust-mcp-access, logged about it. It schedules `audit:prune` daily at 03:23 on one runner, so run your scheduler as usual.
 
 ## 3. Migrate
 
@@ -138,7 +140,7 @@ routing.web(|route| {
 
 Under the prefix you choose come `/audit` (the entries, newest first, 50 to a page) and `/audit/{audit_entry}` (one entry). They sign guests in through the framework's `Authenticate`, and answer `404` to anyone `may_read_audit` refuses. A client that asks for JSON gets JSON, with or without `ui`.
 
-The list narrows down by query: `subject=user:5` (one record), `actor=user:5`, `actor=guest` or `actor=system` (who acted), `action=updated`, and `from` and `to` (days, `to` included). What doesn't parse is left out, and shown as such. It pages with a cursor, `next_page_url` and `previous_page_url`, so a page stays as fast on the millionth entry as on the first.
+The list narrows down by query: `subject=user:5` (one record), `actor=user:5`, or `guest`, `console`, `schedule` or `system` as `actor` (who acted), `action=updated`, and `from` and `to` (days, `to` included). What doesn't parse is left out, and shown as such. It pages with a cursor, `next_page_url` and `previous_page_url`, so a page stays as fast on the millionth entry as on the first.
 
 ## 6. The switch
 
@@ -165,33 +167,39 @@ audit(MODULE_SWITCHED)
     .await?;
 ```
 
-`on` also takes a model (`.on(&team)`). `changed` records a field's old and new value, `masked` only that it changed; a field whose name looks like a secret (`password`, `token`, `api_key`, …) is masked by itself. `with` adds context; a secret's value becomes `[removed]`. Writing an action nobody declared fails.
+`on` also takes a model (`.on(&team)`). `changed` records a field's old and new value, `masked` only that it changed; a field whose name looks like a secret (`password`, `token`, `api_key`, `recovery_codes`, …) is masked by itself. `with` adds context. Inside the values of `changed` and `with`, at any depth, a field whose name looks like a secret keeps `[removed]` instead of its value. Writing an action nobody declared fails.
 
 ## Who acted
 
-In a request of the `web` group, the signed-in account, or a guest. In a console command, a scheduled task or a job started from them, the system. A job keeps the actor of the request that queued it.
+| Where | `Actor` |
+| --- | --- |
+| A request of the `web` group | `Account`, the signed-in account, or `Guest` |
+| An MCP tool, through `mcp::attributed` | `Token`, the token's holder and the token |
+| A request of the `api` group | `Guest`, until the code behind its guard calls `act_as` |
+| A scheduled task | `Schedule`, with the task's name |
+| A command run by hand | `Console`, with the command where it names itself |
+| A queued job | whoever dispatched it |
+| The server or a queue worker on its own | `System` |
 
-Code that signs in a caller another way, such as an API token, names them with `act_as`:
+The framework doesn't tell which command runs, so a command that wants its name on record says it; the log's own `audit:enable` and `audit:disable` do. Code that signs in a caller another way, such as an API token outside MCP, names them the same way. Build the variants with fields through their functions, as they may gain fields:
 
 ```rust,ignore
 use laravel_rust_audit::{Actor, act_as};
 
-act_as(&Actor::Token {
-    kind: "user".to_owned(),
-    id: user.id,
-    name: user.name.clone(),
-    token_id: token.id,
-    token_name: token.name.clone(),
-});
+act_as(&Actor::console("users:import"));
+act_as(&Actor::token("user", user.id, &user.name, token.id, &token.name));
 ```
+
+Account kinds are model morph names; `guest`, `console`, `schedule` and `system` are taken, so an entry naming an account of such a kind, or of one that isn't 1 to 32 lower-case letters, digits and `_`, fails.
 
 ## Privacy
 
 An audit log keeps personal data, so it keeps as little as it can:
 
 - **Only named columns.** A column is recorded only when its model names it; a masked column only as changed.
-- **No secrets in the context.** Values under names that look like secrets become `[removed]`; long texts are shortened to 1000 characters, names to 255.
-- **The address, if you want it.** An entry keeps the request's ID and address, so a change can be traced to a request in the logs; `without_ip()` keeps only the ID.
+- **No secrets.** Values under names that look like secrets become `[removed]`, at any depth; a column with such a name must be masked. Long texts are shortened to 1000 characters, names to 255.
+- **No control characters.** Control characters and the marks that turn text around become `�`, so a name can't steer the terminal that `audit:list` prints to, nor read as another on the pages.
+- **The address, if you want it.** An entry keeps the request's ID and address, so a change can be traced to a request in the logs; `without_ip()` keeps only the ID. The ID is the one the framework gives the request, which takes a client's `X-Request-Id`: it ties an entry to logs, it proves nothing about who sent it.
 - **Names as they were.** An entry keeps the record's and the actor's name at the time, so it stays readable after they are gone, until the entry is deleted at the end of its time.
 - **A limited time.** 365 days unless you choose otherwise; `audit:prune` deletes older entries daily. An entry is deleted as a whole, with its address and names.
 
@@ -220,6 +228,12 @@ The command replaces and removes only files that start with its line `// Generat
 ## MCP
 
 With `mcp`, `laravel_rust_audit::mcp::tools(area)` gives the log's tools for one area of your [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) setup: `audit_entries_list` and `audit_entry_show`. Both only read. Put them in an area only the people who may read the log reach, so that nobody else sees them listed.
+
+Hand every tool of your application through `mcp::attributed`, so that what a tool changes is written as its token holder's, with the token, rather than as a guest's:
+
+```rust,ignore
+McpAccessServiceProvider::new(laravel_rust_audit::mcp::attributed(tools))
+```
 
 Your token holder names the person behind a token through `AuditHolder`. A holder who is no person, such as a service account, finds nothing:
 
@@ -256,10 +270,10 @@ After `cargo update`, run `laravel audit:ui` with `ui`, so the pages in `resourc
 ## Limitations
 
 - **Writes without model events aren't recorded.** A bulk `update!` on a query, `insert`, `upsert`, a write inside `model::without_events` or with `.quietly()` fires no event, so the log sees nothing. Write those yourself with `audit`.
-- **A transaction makes it atomic.** Inside a transaction an entry is kept or rolled back with its change. Outside one the change is already stored when the entry is written; should writing the entry fail, the change stays without it. Wrap writes that must be on record in a transaction.
+- **Only a transaction makes it atomic.** Inside `db::transaction` an entry is kept or rolled back with its change. Outside one the framework stores the change before the entry is written; should writing the entry fail, the change stays without it, and the caller still gets the error. Wrap writes that must be on record in a transaction.
 - **Only what happened.** Refused attempts are not written; the framework's and your logs have those.
 - **Signing in and acting in one request.** The account is noted when the request starts, so what a request does right after signing someone in counts as a guest's.
-- **Other ways in name their caller themselves.** Outside the `web` group, such as behind an API token, the log knows the caller only once that code calls `act_as`; until then an entry names the system.
+- **Other ways in name their caller themselves.** In the `api` group outside MCP, the log knows a token's caller only once the code behind the guard calls `act_as`; until then an entry names a guest. A command names itself the same way.
 
 ## Developing
 

@@ -1,13 +1,16 @@
 //! Who made a change, and where the request came from.
 //!
-//! A middleware in the application's `web` group notes the signed-in account, the request's id and its address in
-//! the request's context as hidden values: they reach the entries a request writes, and the jobs it dispatches,
-//! without showing up in log lines.
+//! Middleware in the application's `web` and `api` groups notes the request's id and address in the request's context
+//! as hidden values, and in the `web` group the signed-in account: they reach the entries a request writes, and the
+//! jobs it dispatches, without showing up in log lines.
 
 use std::marker::PhantomData;
 
+use laravel::event::{Dispatcher, Event};
+use laravel::foundation::Host;
 use laravel::http::{Middleware, Next};
 use laravel::prelude::*;
+use laravel::schedule::events::ScheduledTaskStarting;
 use serde::{Deserialize, Serialize};
 
 use crate::settings::Settings;
@@ -18,14 +21,20 @@ const ORIGIN: &str = "laravel_rust_audit.origin";
 
 /// Who made a change.
 ///
-/// There is no "unknown": a request in the `web` group is someone signed in or a guest, and everything outside a
-/// request (a console command, a scheduled task, a job dispatched from one) is [`System`](Actor::System), unless the
-/// code says otherwise with [`act_as`].
+/// There is no "unknown". A request in the `web` group is someone signed in or a guest, one in the `api` group a
+/// guest until the code names a token's holder with [`act_as`], as [`mcp::attributed`](crate::mcp::attributed) does
+/// for every MCP tool. A scheduled task is [`Schedule`](Actor::Schedule), a console command run by hand
+/// [`Console`](Actor::Console), and a job acts as the one who dispatched it. [`System`](Actor::System) is what is left:
+/// the server or a queue worker on its own, such as a job nobody dispatched from a request, command or task.
+///
+/// Build the variants with fields through their functions, such as [`Actor::token`]: they may gain fields.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "AuditActor"))]
 #[non_exhaustive]
 pub enum Actor {
     /// An account signed in, in the browser.
+    #[non_exhaustive]
     Account {
         /// What kind of account, such as `user`.
         kind: String,
@@ -35,6 +44,7 @@ pub enum Actor {
         name: String,
     },
     /// An account acting through a token, such as an MCP client.
+    #[non_exhaustive]
     Token {
         /// What kind of account holds the token, such as `user` or `service_account`.
         kind: String,
@@ -49,33 +59,99 @@ pub enum Actor {
     },
     /// Someone not signed in, such as a person registering or resetting their password.
     Guest,
-    /// The application itself: a console command, a scheduled task, or a job not dispatched by a request.
+    /// Someone at the console, running a command by hand.
+    #[non_exhaustive]
+    Console {
+        /// The command, such as `audit:disable`, where it is known: the framework doesn't tell which command runs,
+        /// so a command names itself with [`Actor::console`].
+        command: Option<String>,
+    },
+    /// The scheduler, running a task.
+    #[non_exhaustive]
+    Schedule {
+        /// The task, as the scheduler names it, such as `audit:prune`.
+        task: String,
+    },
+    /// The application on its own, outside any request, command or task.
     System,
 }
 
 impl Actor {
-    /// The account behind it, as `kind:id`, the way the log's `actor` filter takes it; none for a guest or the
-    /// system.
+    /// An account signed in, in the browser.
+    #[must_use]
+    pub fn account(kind: impl Into<String>, id: i64, name: impl Into<String>) -> Self {
+        Actor::Account {
+            kind: kind.into(),
+            id,
+            name: name.into(),
+        }
+    }
+
+    /// The holder of a token, `kind` and `id` as the token names them, such as an MCP client.
+    #[must_use]
+    pub fn token(
+        kind: impl Into<String>,
+        id: i64,
+        name: impl Into<String>,
+        token_id: i64,
+        token_name: impl Into<String>,
+    ) -> Self {
+        Actor::Token {
+            kind: kind.into(),
+            id,
+            name: name.into(),
+            token_id,
+            token_name: token_name.into(),
+        }
+    }
+
+    /// Someone running `command` at the console.
+    #[must_use]
+    pub fn console(command: impl Into<String>) -> Self {
+        Actor::Console {
+            command: Some(command.into()),
+        }
+    }
+
+    /// The scheduler, running `task`.
+    #[must_use]
+    pub fn schedule(task: impl Into<String>) -> Self {
+        Actor::Schedule { task: task.into() }
+    }
+
+    /// The account behind it, as `kind:id`, the way the log's `actor` filter takes it; none for anyone else.
     #[must_use]
     pub fn reference(&self) -> Option<String> {
         match self {
             Actor::Account { kind, id, .. } | Actor::Token { kind, id, .. } => Some(format!("{kind}:{id}")),
-            Actor::Guest | Actor::System => None,
+            Actor::Guest | Actor::Console { .. } | Actor::Schedule { .. } | Actor::System => None,
         }
     }
 }
 
 /// Have the entries written from here on, in this request, command or job and the jobs it dispatches, name `actor`.
 ///
-/// The log finds who is signed in by itself. A token guard calls this with [`Actor::Token`] once it knows the token,
-/// and a console command that acts for someone may name them.
+/// The log finds who is signed in, a guest and a scheduled task by itself. A token guard calls this with
+/// [`Actor::token`] once it knows the token, and a console command names itself with [`Actor::console`].
 pub fn act_as(actor: &Actor) {
     laravel::context::add_hidden(ACTOR, actor);
 }
 
-/// Who acts here: as [`act_as`] said, otherwise [`System`](Actor::System).
+/// Who acts here: as [`act_as`] said; otherwise someone at the console where no server or worker runs, and the
+/// system where one does.
 pub(crate) fn current() -> Actor {
-    laravel::context::get_hidden(ACTOR).unwrap_or(Actor::System)
+    laravel::context::get_hidden(ACTOR).unwrap_or_else(|| match laravel::foundation::host() {
+        None => Actor::Console { command: None },
+        Some(Host::Command(command)) => Actor::console(command),
+        Some(_) => Actor::System,
+    })
+}
+
+/// Names the scheduler, with the task, as who acts in each task it runs.
+pub(crate) fn watch_schedule(events: &mut Dispatcher) {
+    events.listen_at_dispatch(|event: Event<ScheduledTaskStarting>| async move {
+        act_as(&Actor::schedule(event.task.name.clone()));
+    });
 }
 
 /// Where the request that makes a change came from.
@@ -109,8 +185,7 @@ impl Middleware for NoteOrigin {
     }
 }
 
-/// Notes who is signed in, before the rest of the `web` group runs. Only there: in the `api` group a guard of its
-/// own signs the caller in later, and the code behind it names them with [`act_as`].
+/// Notes who is signed in, before the rest of the `web` group runs.
 pub(crate) struct Identify<U>(PhantomData<fn() -> U>);
 
 impl<U> Identify<U> {
@@ -122,15 +197,21 @@ impl<U> Identify<U> {
 impl<U: AuditViewer> Middleware for Identify<U> {
     async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
         let actor = match request.user::<U>().await? {
-            Some(user) => Actor::Account {
-                kind: U::META.morph.to_owned(),
-                id: user.auth_id(),
-                name: user.audit_label(),
-            },
+            Some(user) => Actor::account(U::META.morph, user.auth_id(), user.audit_label()),
             None => Actor::Guest,
         };
         act_as(&actor);
 
+        Ok(next.run(request).await)
+    }
+}
+
+/// Names a request of the `api` group a guest until the code behind its guard names the token's holder.
+pub(crate) struct Anonymous;
+
+impl Middleware for Anonymous {
+    async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
+        act_as(&Actor::Guest);
         Ok(next.run(request).await)
     }
 }

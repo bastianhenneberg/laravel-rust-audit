@@ -18,7 +18,7 @@ pub async fn list(
     /// Only what happened to this record, as `kind:key` such as `user:5`.
     #[arg(long)]
     subject: Option<String>,
-    /// Only what this one did, as `kind:id` such as `user:5`, or `guest` or `system`.
+    /// Only what this one did, as `kind:id` such as `user:5`, or `guest`, `console`, `schedule` or `system`.
     #[arg(long)]
     actor: Option<String>,
     /// Only this action, such as `updated`.
@@ -76,6 +76,9 @@ fn who(actor: &Actor) -> String {
             ..
         } => format!("{name} ({kind}:{id}) with {token_name}"),
         Actor::Guest => "guest".to_owned(),
+        Actor::Console { command: Some(command) } => format!("console ({command})"),
+        Actor::Schedule { task } => format!("schedule ({task})"),
+        Actor::Console { command: None } => "console".to_owned(),
         Actor::System => "system".to_owned(),
     }
 }
@@ -83,6 +86,7 @@ fn who(actor: &Actor) -> String {
 /// Switch the audit log's pages on.
 #[command("audit:enable")]
 pub async fn enable(console: &mut Console) -> laravel::Result<()> {
+    crate::act_as(&Actor::console("audit:enable"));
     switch::activate().await?;
     console.success("The audit log's pages are on.");
     Ok(())
@@ -91,6 +95,7 @@ pub async fn enable(console: &mut Console) -> laravel::Result<()> {
 /// Switch the audit log's pages off; entries are still written.
 #[command("audit:disable")]
 pub async fn disable(console: &mut Console) -> laravel::Result<()> {
+    crate::act_as(&Actor::console("audit:disable"));
     switch::deactivate().await?;
     console.success("The audit log's pages are off; entries are still written.");
     Ok(())
@@ -102,19 +107,17 @@ pub async fn prune(console: &mut Console) -> laravel::Result<()> {
     let keep_for = laravel::resolve::<Settings>().await?.keep_for;
     let before = laravel::now().timestamp().checked_sub(keep_for)?;
     let deleted = prune_before(before).await?;
+    tracing::info!(deleted, "the audit log deleted the entries older than it keeps");
     console.success(format!("Deleted {deleted} old entries."));
     Ok(())
 }
 
-/// Deletes the entries from before `before` and says how many it deleted.
+/// Deletes the entries from before `before` and says how many it deleted. Only the command calls it, with the time
+/// the application keeps entries for: nothing else deletes from the log.
 ///
 /// It deletes oldest first, about a thousand at a time: each batch ends at the time of its last entry, which
 /// works on every database, as a delete with a limit doesn't.
-///
-/// # Errors
-///
-/// When the entries can't be deleted.
-pub async fn prune_before(before: Timestamp) -> laravel::Result<u64> {
+async fn prune_before(before: Timestamp) -> laravel::Result<u64> {
     let old = || col("occurred_at").lt(before);
     let mut deleted = 0;
     loop {

@@ -11,17 +11,26 @@ All notable changes to this crate are documented here. The format follows
   `without_ip`; what it is given is checked when the application boots.
 - The table `audit_entries`, with checks that an actor's type, id, name and token fit together, and indexes for the
   newest entries, a record's entries, an actor's entries and an action's entries.
-- `Auditable` and `Audited`: the columns of a model the log records, by its typed columns, some only as changed.
-- An entry for each create, update and delete of a watched model, written inside the transaction of the change.
+- `Auditable` and `Audited`: the columns of a model the log records, by its typed columns, some only as changed;
+  `Audited::names` lists them.
+- An entry for each create, update and delete of a watched model, written inside the transaction of the change:
+  inside `db::transaction` the two are kept or rolled back together, outside one the change is stored first.
+  A column recorded with its values whose name looks like a secret stops the boot.
 - `audit(action)` for an application's own actions, with `changed`, `masked` and `with`; fields and context under
-  names that look like secrets are masked or removed, long values shortened.
-- `Actor` (account, token, guest, system) with `act_as`; middleware on the `web` and `api` groups notes the
-  request's ID and, unless switched off, its address, and in the `web` group the signed-in account.
+  names that look like secrets are masked or removed at any depth, long values shortened, control characters and
+  direction marks replaced.
+- `Actor` (account, token, guest, console, schedule, system) with its constructors and `act_as`; middleware on the
+  `web` and `api` groups notes the request's ID and, unless switched off, its address, in the `web` group the
+  signed-in account and in the `api` group a guest; a scheduled task's entries name the task, and a job acts as
+  whoever dispatched it.
 - `AuditViewer` and `AuditTerm`: who may read the log, and its words in the reader's language.
 - The routes `/audit` and `/audit/{audit_entry}`, as JSON and, with `ui`, as Inertia pages in German and English,
   with filters by record, actor, action and days, paged by cursor; `laravel audit:ui` and `assert_ui_current`.
 - With `mcp`, the read-only tools `audit_entries_list` and `audit_entry_show` on laravel-rust-mcp-access, and
-  `AuditHolder`, which names the person behind a token and describes the tools in the holder's language.
-- `audit:list`, `audit:enable`, `audit:disable` and `audit:prune`, scheduled daily on one runner; `prune_before`,
-  `activate`, `deactivate` and `is_active` for the application's own code. Switching the pages is itself written to
+  `AuditHolder`, which names the person behind a token and describes the tools in the holder's language;
+  `mcp::attributed` names a token's holder and the token for every tool of the application.
+- With `typescript`, `ts_rs::TS` for `Actor`, `AuditEntry`, `Subject` and `FieldChange`, and the pages' own types
+  held to the Rust ones by a test.
+- `audit:list`, `audit:enable`, `audit:disable` and `audit:prune`, scheduled daily on one runner, which alone deletes
+  from the log, and only what is older than it keeps; `activate`, `deactivate` and `is_active` for the application's own code. Switching the pages is itself written to
   the log; recording never stops.

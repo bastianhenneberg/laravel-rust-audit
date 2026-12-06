@@ -13,6 +13,7 @@ use laravel::hash::PasswordHash;
 #[cfg(feature = "ui")]
 use laravel::inertia;
 use laravel::model::{self, create, model, update};
+use laravel::queue::{Queueable, job};
 use laravel::testing::prelude::*;
 #[cfg(feature = "ui")]
 use laravel::view::Html;
@@ -101,12 +102,19 @@ pub fn configure_with(provider: fn() -> AuditServiceProvider<User>) -> Applicati
             routing.web(|route| {
                 route.prefix("/admin").group(laravel_rust_audit::routes::<User>);
                 route.post("/rename", rename);
+                route.post("/rename-later", rename_later);
                 route.post("/join", join);
                 route.post("/modules", switch_module);
             });
             routing.api(|route| {
                 route.post("/sign-ups", join);
             });
+        })
+        .with_schedule(|schedule, _| {
+            schedule
+                .call(promote_everyone)
+                .every_minute()
+                .name("audit_tests.promote");
         })
         .with_middleware(|middleware, _| {
             #[cfg(feature = "ui")]
@@ -153,6 +161,34 @@ async fn rename(user: Authenticated<User>) -> laravel::Result<StatusCode> {
     let mut user = User::clone(&user);
     db::transaction(async |_| update!(user { name: "Ada Lovelace" }).await).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The signed-in account has a job rename it.
+async fn rename_later(user: Authenticated<User>) -> laravel::Result<StatusCode> {
+    Rename { user_id: user.id }.dispatch().await?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+#[derive(Queueable)]
+pub struct Rename {
+    pub user_id: i64,
+}
+
+#[job(name = "audit_tests.rename")]
+impl Rename {
+    async fn handle(self) -> laravel::Result<()> {
+        let mut user = User::find_or_fail(self.user_id).await?;
+        update!(user { name: "Ada Byron" }).await?;
+        Ok(())
+    }
+}
+
+/// Makes everyone an administrator, as a scheduled task.
+async fn promote_everyone() -> laravel::Result<()> {
+    for mut user in User::query().get().await? {
+        update!(user { is_admin: true }).await?;
+    }
+    Ok(())
 }
 
 /// Someone not signed in creates an account.
@@ -210,8 +246,13 @@ pub mod mcp {
     use laravel::testing::prelude::*;
     use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider, HasApiTokens, USER};
     use laravel_rust_audit::mcp::AuditHolder;
-    use laravel_rust_mcp_access::{Access, McpAccessServiceProvider, McpArea, McpHolder, NewToken, Notice, issue};
-    use serde_json::Value;
+    use std::sync::Arc;
+
+    use laravel::model::update;
+    use laravel_rust_mcp_access::{
+        Access, Called, Effect, McpAccessServiceProvider, McpArea, McpHolder, McpRequest, NewToken, Notice, Tool, issue,
+    };
+    use serde_json::{Map, Value};
 
     use super::{User, configure};
 
@@ -279,8 +320,10 @@ pub mod mcp {
                         .prefix("aud")
                         .abilities(Abilities::new(laravel_rust_mcp_access::abilities::<Audit>())),
                 );
-                providers.add(McpAccessServiceProvider::new(laravel_rust_audit::mcp::tools::<User>(
-                    Audit,
+                let mut tools = laravel_rust_audit::mcp::tools::<User>(Audit);
+                tools.push(Arc::new(Promote));
+                providers.add(McpAccessServiceProvider::new(laravel_rust_audit::mcp::attributed(
+                    tools,
                 )));
             })
             .with_routing(|routing, _| {
@@ -292,11 +335,53 @@ pub mod mcp {
         configure_mcp().create()
     }
 
-    /// A token of `user`.
+    /// A tool of the application's own that changes something: the caller becomes an administrator.
+    struct Promote;
+
+    impl Tool<User> for Promote {
+        fn name(&self) -> &'static str {
+            "users_promote_self"
+        }
+
+        fn area(&self) -> Audit {
+            Audit
+        }
+
+        fn effect(&self) -> Effect {
+            Effect::Updates
+        }
+
+        fn description(&self, _: &User) -> String {
+            "Makes the caller an administrator.".to_owned()
+        }
+
+        fn input_schema(&self) -> Map<String, Value> {
+            Map::from_iter([("type".to_owned(), json!("object"))])
+        }
+
+        fn call<'a>(&'a self, user: &'a User, _: Value, _: &'a McpRequest) -> Called<'a> {
+            Box::pin(async move {
+                let mut user = user.clone();
+                update!(user { is_admin: true }).await?;
+                Ok(json!({ "promoted": true }))
+            })
+        }
+    }
+
+    /// A token of `user` that only reads.
     pub async fn token(user: &User) -> laravel::Result<String> {
+        issued(user, Access::Read).await
+    }
+
+    /// A token of `user` that also writes.
+    pub async fn writing_token(user: &User) -> laravel::Result<String> {
+        issued(user, Access::ReadWrite).await
+    }
+
+    async fn issued(user: &User, access: Access) -> laravel::Result<String> {
         let new = NewToken {
             name: "Laptop".to_owned(),
-            access: Access::Read,
+            access,
             areas: vec![Audit],
             expires_in_days: None,
         };

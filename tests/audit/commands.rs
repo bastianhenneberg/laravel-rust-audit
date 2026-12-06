@@ -15,7 +15,7 @@ async fn the_newest_entries_are_listed_on_the_console(app: Application) -> larav
         .await
         .assert_successful()
         .assert_output_contains("Ada Lovelace")
-        .assert_output_contains("system");
+        .assert_output_contains("console");
     app.command("audit:list --action deleted")
         .await
         .assert_successful()
@@ -78,7 +78,7 @@ async fn entries_older_than_the_log_keeps_are_deleted(app: Application) -> larav
 }
 
 #[laravel::test(app = common::create)]
-async fn pruning_works_through_more_than_one_batch(_app: Application) -> laravel::Result<()> {
+async fn pruning_works_through_more_than_one_batch(app: Application) -> laravel::Result<()> {
     let old = laravel::now().minus(400.days()).timestamp();
     let rows: Vec<_> = (0..2500)
         .map(|index| {
@@ -97,9 +97,11 @@ async fn pruning_works_through_more_than_one_batch(_app: Application) -> laravel
         db::table("audit_entries").insert(chunk.to_vec()).await?;
     }
 
-    let deleted = laravel_rust_audit::prune_before(laravel::now().minus(365.days()).timestamp()).await?;
+    app.command("audit:prune")
+        .await
+        .assert_successful()
+        .assert_error_output_contains("Deleted 2500 old entries.");
 
-    assert_eq!(deleted, 2500);
     assert_eq!(db::table("audit_entries").count().await?, 0);
 
     Ok(())

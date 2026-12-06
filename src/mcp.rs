@@ -12,6 +12,7 @@ use laravel_rust_mcp_access::{Called, Effect, McpHolder, McpRequest, Tool, argum
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+use crate::actor::{Actor, act_as};
 use crate::listing::{self, AuditFilter};
 use crate::shown::{self, Choice, ShownEntry};
 use crate::viewer::{AuditTerm, AuditViewer, allowed};
@@ -43,6 +44,58 @@ pub trait AuditHolder: McpHolder {
             Some(viewer) => viewer.translate(term),
             None => term.english(),
         }
+    }
+}
+
+/// `tools`, each naming the token's holder and the token as who acts before it runs.
+///
+/// What a tool changes is so written to the log as theirs rather than as a guest's. Hand every tool of the
+/// application through it.
+///
+/// ```ignore
+/// McpAccessServiceProvider::new(laravel_rust_audit::mcp::attributed(tools))
+/// ```
+#[must_use]
+pub fn attributed<H: McpHolder>(tools: Vec<Arc<dyn Tool<H>>>) -> Vec<Arc<dyn Tool<H>>> {
+    tools
+        .into_iter()
+        .map(|tool| Arc::new(Attributed(tool)) as Arc<dyn Tool<H>>)
+        .collect()
+}
+
+struct Attributed<H: McpHolder>(Arc<dyn Tool<H>>);
+
+impl<H: McpHolder> Tool<H> for Attributed<H> {
+    fn name(&self) -> &'static str {
+        self.0.name()
+    }
+
+    fn area(&self) -> H::Area {
+        self.0.area()
+    }
+
+    fn effect(&self) -> Effect {
+        self.0.effect()
+    }
+
+    fn description(&self, user: &H) -> String {
+        self.0.description(user)
+    }
+
+    fn input_schema(&self) -> Map<String, Value> {
+        self.0.input_schema()
+    }
+
+    fn call<'a>(&'a self, user: &'a H, arguments: Value, request: &'a McpRequest) -> Called<'a> {
+        let token = request.token();
+        act_as(&Actor::token(
+            token.holder_type.clone(),
+            token.holder_id,
+            user.holder_name(),
+            token.id,
+            token.name.clone(),
+        ));
+        self.0.call(user, arguments, request)
     }
 }
 
@@ -82,7 +135,7 @@ impl Action {
                 "type": "object",
                 "properties": {
                     "subject": { "type": "string", "description": "`kind:key`, such as `user:5`" },
-                    "actor": { "type": "string", "description": "`kind:id` such as `user:5`, or `guest` or `system`" },
+                    "actor": { "type": "string", "description": "`kind:id` such as `user:5`, or `guest`, `console`, `schedule` or `system`" },
                     "action": { "type": "string" },
                     "from": { "type": "string", "format": "date" },
                     "to": { "type": "string", "format": "date" },

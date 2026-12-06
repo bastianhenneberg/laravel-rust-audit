@@ -59,7 +59,7 @@ async fn the_entries_are_answered_as_json_newest_first(app: Application) -> lara
         page["data"][0]["subject"],
         json!({ "kind": "user", "key": ada.id.to_string(), "label": "Ada Lovelace" })
     );
-    assert_eq!(page["data"][0]["actor"], json!({ "type": "system" }));
+    assert_eq!(page["data"][0]["actor"], json!({ "type": "console", "command": null }));
     assert_eq!(page["data"][1]["action"], json!("created"));
 
     let id = page["data"][1]["id"].as_i64().unwrap_or_default();
@@ -196,7 +196,7 @@ mod ui {
             .equals("entry.changes.0.label", "Name")
             .equals("entry.changes.0.old", "Ada")
             .equals("entry.changes.0.new", "Ada Lovelace")
-            .equals("entry.actor", json!({ "type": "system" }))
+            .equals("entry.actor", json!({ "type": "console", "command": null }))
             .satisfies("index", |index: String| index.ends_with("/admin/audit"));
 
         Ok(())

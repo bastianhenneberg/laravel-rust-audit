@@ -11,9 +11,9 @@ providers.add(AuditServiceProvider::<User>::new().audit::<User>().audit::<Team>(
 routing.web(|route| route.prefix("/admin").group(laravel_rust_audit::routes::<User>));
 ```
 
-- **Jede beobachtete Änderung, in ihrer Transaktion.** Anlegen, Ändern und Löschen eines genannten Models schreibt einen Eintrag in derselben Transaktion; Änderung und Eintrag bleiben zusammen oder werden zusammen zurückgerollt.
-- **Nur die genannten Spalten.** Ein Model nennt die Spalten, die zählen, über seine typisierten Spalten: Ein Tippfehler kompiliert nicht, und eine später hinzugefügte Spalte bleibt draußen, bis jemand sie nennt. Ein Passwort kommt maskiert hinein: Das Protokoll hält fest, dass es sich geändert hat, nie, was es enthält.
-- **Wer, nicht nur was.** Ein Eintrag nennt das angemeldete Konto, ein Token und seinen Inhaber, einen Gast oder das System, mit dem Namen von damals, dazu ID und Adresse der Anfrage.
+- **Jede beobachtete Änderung, mit ihrer Transaktion.** Anlegen, Ändern und Löschen eines genannten Models schreibt einen Eintrag in der Transaktion, die die Änderung macht; in `db::transaction` bleiben Änderung und Eintrag zusammen oder werden zusammen zurückgerollt. Änderungen, die nachweisbar sein müssen, gehören in eine (siehe [Grenzen](#grenzen)).
+- **Nur die genannten Spalten.** Ein Model nennt die Spalten, die zählen, über seine typisierten Spalten: Ein Tippfehler kompiliert nicht, und eine später hinzugefügte Spalte bleibt draußen, bis jemand sie nennt. Ein Passwort kommt maskiert hinein: Das Protokoll hält fest, dass es sich geändert hat, nie, was es enthält. Eine Spalte, deren Name nach einem Geheimnis aussieht, die aber mit ihren Werten aufgezeichnet würde, lässt die Anwendung nicht starten.
+- **Wer, nicht nur was.** Ein Eintrag nennt das angemeldete Konto, ein Token und seinen Inhaber, einen Gast, die Konsole, eine geplante Aufgabe oder das System, mit dem Namen von damals, dazu ID und Adresse der Anfrage.
 - **Auch eigene Aktionen.** Was keine Model-Änderung ist, etwa das Einschalten eines Moduls, schreibt die Anwendung mit `audit(action)`; ihre Aktionen meldet sie einmal an, geprüft beim Start.
 - **Befristet aufbewahrt.** 365 Tage, wenn nichts anderes festgelegt ist, täglich in Stapeln gelöscht.
 - **Eure Nutzer, eure Regeln.** Das Protokoll kennt keine Rollen: Euer Nutzertyp sagt, wer es lesen darf. Allen anderen antworten Seiten und Werkzeuge mit `404`, bevor sie Eingaben lesen.
@@ -28,7 +28,8 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_audit::routes::<Us
 | Feature | Standard | Was es tut |
 | --- | --- | --- |
 | `ui` | nein | Die Seiten, mit Inertia gerendert, und `laravel audit:ui`. Ohne antworten dieselben Routen mit JSON. |
-| `mcp` | nein | Die Werkzeuge des Protokolls für MCP-Clients, auf [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.2.3 oder neuer. |
+| `mcp` | nein | Die Werkzeuge des Protokolls für MCP-Clients, auf [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.2.3 oder neuer, und `mcp::attributed`, das bei jedem Werkzeug den Inhaber des Tokens nennt. |
+| `typescript` | nein | `ts_rs::TS` für die Typen, die die Seiten zeigen, mit dem Präfix `Audit` (`AuditActor`, `AuditEntry`, …). |
 
 ## 1. Installieren
 
@@ -36,6 +37,7 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_audit::routes::<Us
 cargo add laravel-rust-audit                    # Aufzeichnen, JSON-Routen, Konsole
 cargo add laravel-rust-audit --features ui      # mit den Seiten
 cargo add laravel-rust-audit --features ui,mcp  # und den Werkzeugen für MCP-Clients
+cargo add laravel-rust-audit --features ui,mcp,typescript  # und den Seiten-Typen fürs eigene TypeScript
 ```
 
 Mit `ui` danach `laravel audit:ui` ausführen: Es schreibt die Seiten nach `resources/js` (siehe [Seiten](#seiten)). Sie bauen auf den [shadcn/ui](https://ui.shadcn.com)-Komponenten `badge` und `button` der Anwendung auf; fehlt eine, schreibt der Befehl nichts und nennt die fehlenden:
@@ -71,7 +73,7 @@ Application::configure().with_providers(|providers| {
 | `keep_for(dauer)` | Wie lange Einträge aufbewahrt werden, mindestens 30 Tage; ohne Angabe 365. |
 | `without_ip()` | Bewahrt keine Adresse der Anfrage auf, nur ihre ID. |
 
-Der Provider hängt an die Gruppen `web` und `api` eine Middleware, die sich ID und Adresse der Anfrage merkt, und in der Gruppe `web`, wer angemeldet ist; über die ID gehört ein Eintrag zu den Logs der Anfrage und zu dem, was andere Pakete wie laravel-rust-mcp-access dazu festgehalten haben. Er plant `audit:prune` täglich um 03:23 auf einem Runner; der Scheduler läuft also wie gewohnt.
+Der Provider hängt an die Gruppen `web` und `api` eine Middleware, die sich ID und Adresse der Anfrage merkt, und in der Gruppe `web`, wer angemeldet ist; die Einträge einer geplanten Aufgabe nennt er nach der Aufgabe; über die ID gehört ein Eintrag zu den Logs der Anfrage und zu dem, was andere Pakete wie laravel-rust-mcp-access dazu festgehalten haben. Er plant `audit:prune` täglich um 03:23 auf einem Runner; der Scheduler läuft also wie gewohnt.
 
 ## 3. Migrieren
 
@@ -138,7 +140,7 @@ routing.web(|route| {
 
 Unter dem gewählten Präfix liegen `/audit` (die Einträge, neueste zuerst, 50 je Seite) und `/audit/{audit_entry}` (ein Eintrag). Gäste schicken sie über `Authenticate` des Frameworks zur Anmeldung, allen, denen `may_read_audit` es verwehrt, antworten sie mit `404`. Wer JSON verlangt, bekommt JSON, mit oder ohne `ui`.
 
-Die Liste lässt sich über die Abfrage eingrenzen: `subject=user:5` (ein Datensatz), `actor=user:5`, `actor=guest` oder `actor=system` (wer gehandelt hat), `action=updated` sowie `from` und `to` (Tage, `to` eingeschlossen). Was sich nicht lesen lässt, bleibt weg und wird so angezeigt. Geblättert wird mit einem Cursor, `next_page_url` und `previous_page_url`, damit eine Seite beim millionsten Eintrag so schnell ist wie beim ersten.
+Die Liste lässt sich über die Abfrage eingrenzen: `subject=user:5` (ein Datensatz), `actor=user:5` oder `guest`, `console`, `schedule` bzw. `system` als `actor` (wer gehandelt hat), `action=updated` sowie `from` und `to` (Tage, `to` eingeschlossen). Was sich nicht lesen lässt, bleibt weg und wird so angezeigt. Geblättert wird mit einem Cursor, `next_page_url` und `previous_page_url`, damit eine Seite beim millionsten Eintrag so schnell ist wie beim ersten.
 
 ## 6. Der Schalter
 
@@ -165,33 +167,39 @@ audit(MODULE_SWITCHED)
     .await?;
 ```
 
-`on` nimmt auch ein Model (`.on(&team)`). `changed` hält den alten und neuen Wert eines Felds fest, `masked` nur, dass es sich geändert hat; ein Feld, dessen Name nach einem Geheimnis aussieht (`password`, `token`, `api_key`, …), wird von selbst maskiert. `with` fügt Zusammenhang hinzu; der Wert eines Geheimnisses wird zu `[removed]`. Eine nicht angemeldete Aktion zu schreiben schlägt fehl.
+`on` nimmt auch ein Model (`.on(&team)`). `changed` hält den alten und neuen Wert eines Felds fest, `masked` nur, dass es sich geändert hat; ein Feld, dessen Name nach einem Geheimnis aussieht (`password`, `token`, `api_key`, `recovery_codes`, …), wird von selbst maskiert. `with` fügt Zusammenhang hinzu. In den Werten von `changed` und `with` behält, in jeder Tiefe, ein Feld mit einem solchen Namen `[removed]` statt seines Werts. Eine nicht angemeldete Aktion zu schreiben schlägt fehl.
 
 ## Wer gehandelt hat
 
-In einer Anfrage der Gruppe `web` das angemeldete Konto oder ein Gast. In einem Konsolenbefehl, einer geplanten Aufgabe oder einem daraus gestarteten Job das System. Ein Job behält den Handelnden der Anfrage, die ihn eingereiht hat.
+| Wo | `Actor` |
+| --- | --- |
+| Eine Anfrage der Gruppe `web` | `Account`, das angemeldete Konto, oder `Guest` |
+| Ein MCP-Werkzeug, über `mcp::attributed` | `Token`, Inhaber und Token |
+| Eine Anfrage der Gruppe `api` | `Guest`, bis der Code hinter ihrem Guard `act_as` aufruft |
+| Eine geplante Aufgabe | `Schedule`, mit dem Namen der Aufgabe |
+| Ein Befehl, von Hand ausgeführt | `Console`, mit dem Befehl, wo er sich nennt |
+| Ein Job aus der Warteschlange | wer ihn eingereiht hat |
+| Der Server oder ein Worker von sich aus | `System` |
 
-Code, der einen Aufrufer anders anmeldet, etwa über ein API-Token, nennt ihn mit `act_as`:
+Das Framework verrät nicht, welcher Befehl läuft; ein Befehl, der seinen Namen im Protokoll haben will, sagt ihn, wie es `audit:enable` und `audit:disable` tun. Code, der einen Aufrufer anders anmeldet, etwa über ein API-Token außerhalb von MCP, nennt ihn genauso. Die Varianten mit Feldern entstehen über ihre Funktionen, weil sie Felder dazubekommen können:
 
 ```rust,ignore
 use laravel_rust_audit::{Actor, act_as};
 
-act_as(&Actor::Token {
-    kind: "user".to_owned(),
-    id: user.id,
-    name: user.name.clone(),
-    token_id: token.id,
-    token_name: token.name.clone(),
-});
+act_as(&Actor::console("users:import"));
+act_as(&Actor::token("user", user.id, &user.name, token.id, &token.name));
 ```
+
+Kontoarten sind Morph-Namen von Models; `guest`, `console`, `schedule` und `system` sind vergeben. Ein Eintrag, der ein Konto einer solchen Art nennt oder einer, die nicht aus 1 bis 32 Kleinbuchstaben, Ziffern und `_` besteht, schlägt fehl.
 
 ## Datenschutz
 
 Ein Änderungsprotokoll enthält personenbezogene Daten, also hält es so wenig fest wie möglich:
 
 - **Nur genannte Spalten.** Eine Spalte wird nur aufgezeichnet, wenn ihr Model sie nennt; eine maskierte nur als geändert.
-- **Keine Geheimnisse im Zusammenhang.** Werte unter Namen, die nach Geheimnissen aussehen, werden zu `[removed]`; lange Texte werden auf 1000 Zeichen gekürzt, Namen auf 255.
-- **Die Adresse, wenn gewünscht.** Ein Eintrag behält ID und Adresse der Anfrage, damit sich eine Änderung in den Logs einer Anfrage zuordnen lässt; `without_ip()` behält nur die ID.
+- **Keine Geheimnisse.** Werte unter Namen, die nach Geheimnissen aussehen, werden zu `[removed]`, in jeder Tiefe; eine Spalte mit solchem Namen muss maskiert sein. Lange Texte werden auf 1000 Zeichen gekürzt, Namen auf 255.
+- **Keine Steuerzeichen.** Steuerzeichen und die Zeichen, die die Schreibrichtung umkehren, werden zu `�`: Ein Name kann weder das Terminal steuern, in das `audit:list` schreibt, noch auf den Seiten wie ein anderer aussehen.
+- **Die Adresse, wenn gewünscht.** Ein Eintrag behält ID und Adresse der Anfrage, damit sich eine Änderung in den Logs einer Anfrage zuordnen lässt; `without_ip()` behält nur die ID. Die ID ist die, die das Framework der Anfrage gibt und die eine `X-Request-Id` des Clients übernimmt: Sie verbindet einen Eintrag mit Logs, beweist aber nicht, wer ihn geschickt hat.
 - **Namen wie damals.** Ein Eintrag behält den Namen des Datensatzes und des Handelnden zum Zeitpunkt, damit er lesbar bleibt, wenn beide fort sind, bis der Eintrag am Ende seiner Frist gelöscht wird.
 - **Eine Frist.** 365 Tage, wenn nichts anderes festgelegt ist; `audit:prune` löscht ältere Einträge täglich. Ein Eintrag wird als Ganzes gelöscht, mit Adresse und Namen.
 
@@ -220,6 +228,12 @@ Der Befehl ersetzt und entfernt nur Dateien, die mit seiner Zeile `// Generated 
 ## MCP
 
 Mit `mcp` liefert `laravel_rust_audit::mcp::tools(area)` die Werkzeuge des Protokolls für einen Bereich der [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access)-Einrichtung: `audit_entries_list` und `audit_entry_show`. Beide lesen nur. Legt sie in einen Bereich, den nur erreicht, wer das Protokoll lesen darf, damit niemand sonst sie aufgelistet sieht.
+
+Jedes Werkzeug der Anwendung geht durch `mcp::attributed`, damit, was ein Werkzeug ändert, als Änderung des Token-Inhabers mit dem Token festgehalten wird statt als die eines Gasts:
+
+```rust,ignore
+McpAccessServiceProvider::new(laravel_rust_audit::mcp::attributed(tools))
+```
 
 Der Token-Inhaber nennt die Person hinter einem Token über `AuditHolder`. Ein Inhaber, der keine Person ist, etwa ein Dienstkonto, findet nichts:
 
@@ -256,10 +270,10 @@ Nach `cargo update` mit `ui` `laravel audit:ui` ausführen, damit die Seiten in 
 ## Grenzen
 
 - **Änderungen ohne Model-Ereignisse werden nicht aufgezeichnet.** Ein Massen-`update!` auf eine Abfrage, `insert`, `upsert`, ein Schreiben in `model::without_events` oder mit `.quietly()` löst kein Ereignis aus, also sieht das Protokoll nichts. Solche Änderungen selbst mit `audit` schreiben.
-- **Eine Transaktion macht es atomar.** In einer Transaktion bleibt ein Eintrag mit seiner Änderung oder wird mit ihr zurückgerollt. Außerhalb ist die Änderung schon gespeichert, wenn der Eintrag geschrieben wird; schlägt das Schreiben des Eintrags fehl, bleibt die Änderung ohne ihn. Änderungen, die nachweisbar sein müssen, in eine Transaktion legen.
+- **Nur eine Transaktion macht es atomar.** In `db::transaction` bleibt ein Eintrag mit seiner Änderung oder wird mit ihr zurückgerollt. Außerhalb speichert das Framework die Änderung, bevor der Eintrag geschrieben wird; schlägt das Schreiben des Eintrags fehl, bleibt die Änderung ohne ihn, und der Aufrufer bekommt trotzdem den Fehler. Änderungen, die nachweisbar sein müssen, in eine Transaktion legen.
 - **Nur, was geschehen ist.** Abgelehnte Versuche werden nicht geschrieben; die stehen in den Logs des Frameworks und der Anwendung.
 - **Anmelden und Handeln in einer Anfrage.** Das Konto wird zu Beginn der Anfrage festgehalten; was eine Anfrage direkt nach dem Anmelden tut, zählt als das eines Gasts.
-- **Andere Zugänge nennen ihren Aufrufer selbst.** Außerhalb der Gruppe `web`, etwa hinter einem API-Token, kennt das Protokoll den Aufrufer erst, wenn dieser Code `act_as` aufruft; bis dahin nennt ein Eintrag das System.
+- **Andere Zugänge nennen ihren Aufrufer selbst.** In der Gruppe `api` außerhalb von MCP kennt das Protokoll den Aufrufer eines Tokens erst, wenn der Code hinter dem Guard `act_as` aufruft; bis dahin nennt ein Eintrag einen Gast. Ein Befehl nennt sich genauso.
 
 ## Entwickeln
 

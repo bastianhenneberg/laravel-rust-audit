@@ -48,7 +48,10 @@ impl Settings {
             if let Some(fault) = action.fault() {
                 return Some(format!("the audit action `{action}` {fault}"));
             }
-            if !seen.insert(*action) || Action::BUILT_IN.contains(action) {
+            if Action::BUILT_IN.contains(action) {
+                return Some(format!("the audit action `{action}` is one of the log's own"));
+            }
+            if !seen.insert(*action) {
                 return Some(format!("the audit action `{action}` is declared twice"));
             }
         }

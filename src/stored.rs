@@ -1,7 +1,9 @@
-//! What an entry keeps of the values it is given: long texts shortened, and secrets out of its context.
+//! What an entry keeps of the values it is given: long texts shortened, secrets removed at any depth, and no
+//! characters that steer a terminal or turn text around.
 //!
 //! The names that mark a secret follow Rails' `filter_parameters` and the OWASP Logging Cheat Sheet's data to exclude,
-//! as laravel-rust-mcp-access keeps them out of its log.
+//! as laravel-rust-mcp-access keeps them out of its log. The same cheat sheet asks to remove control characters, which
+//! `audit:list` would otherwise hand to the operator's terminal.
 
 use serde_json::{Map, Value};
 
@@ -57,39 +59,41 @@ const NOT_SECRET_BEFORE: &[&str] = &[
     "color",
 ];
 
-/// A column's value as an entry keeps it: texts no longer than [`LONGEST_TEXT`], without NUL.
+/// A value as an entry keeps it: texts no longer than [`LONGEST_TEXT`] and without control characters but line breaks
+/// and tabs, and in an object at any depth, the value of every field whose name marks a secret removed.
 pub(crate) fn value(value: &Value) -> Value {
     match value {
-        Value::String(text) => Value::String(shortened(text, LONGEST_TEXT)),
+        Value::String(text) => Value::String(cleaned(&shortened(text, LONGEST_TEXT), Keep::LineBreaks)),
         Value::Array(items) => Value::Array(items.iter().map(self::value).collect()),
         Value::Object(fields) => Value::Object(
             fields
                 .iter()
-                .map(|(name, value)| (without_nul(name), self::value(value)))
+                .map(|(name, value)| (cleaned(name, Keep::Nothing), field(name, value)))
                 .collect(),
         ),
         other => other.clone(),
     }
 }
 
-/// What the code said about an entry, with the value of every field whose name marks a secret removed.
-pub(crate) fn context(context: Map<String, Value>) -> Map<String, Value> {
+/// What the code said about an entry, kept as a [`value`] is.
+pub(crate) fn context(context: &Map<String, Value>) -> Map<String, Value> {
     context
-        .into_iter()
-        .map(|(name, value)| {
-            let kept = if is_secret(&name) {
-                Value::String(REMOVED.to_owned())
-            } else {
-                self::value(&value)
-            };
-            (without_nul(&name), kept)
-        })
+        .iter()
+        .map(|(name, value)| (cleaned(name, Keep::Nothing), field(name, value)))
         .collect()
 }
 
-/// A name as an entry keeps it: no longer than its column holds.
+fn field(name: &str, value: &Value) -> Value {
+    if is_secret(name) {
+        Value::String(REMOVED.to_owned())
+    } else {
+        self::value(value)
+    }
+}
+
+/// A name as an entry keeps it, on one line: no longer than its column holds, without control characters.
 pub(crate) fn label(name: &str) -> String {
-    shortened(name, LONGEST_LABEL)
+    cleaned(&shortened(name, LONGEST_LABEL), Keep::Nothing)
 }
 
 /// Whether a field named `name` holds a secret, so that only that it changed is kept.
@@ -136,17 +140,37 @@ fn words(name: &str) -> impl Iterator<Item = String> {
 fn shortened(text: &str, longest: usize) -> String {
     let length = text.chars().count();
     if length <= longest {
-        return without_nul(text);
+        return text.to_owned();
     }
     let kept: String = text.chars().take(longest - 1).collect();
 
-    without_nul(&format!("{kept}…"))
+    format!("{kept}…")
 }
 
-/// Postgres keeps no NUL in text or JSON and would refuse the whole entry, so the log shows it as the replacement
-/// character.
-fn without_nul(text: &str) -> String {
-    text.replace('\0', "\u{FFFD}")
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Keep {
+    LineBreaks,
+    Nothing,
+}
+
+/// The text with each control character shown as the replacement character: C0 and C1, which steer a terminal (NUL
+/// would also make Postgres refuse the whole entry), and the marks that turn the direction of text around, which
+/// make a name read as another.
+fn cleaned(text: &str, keep: Keep) -> String {
+    text.chars()
+        .map(|character| {
+            let kept = keep == Keep::LineBreaks && matches!(character, '\n' | '\t');
+            if !kept && (character.is_control() || is_direction_mark(character)) {
+                '\u{FFFD}'
+            } else {
+                character
+            }
+        })
+        .collect()
+}
+
+fn is_direction_mark(character: char) -> bool {
+    matches!(character, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
 #[cfg(test)]
@@ -188,7 +212,7 @@ mod tests {
     #[test]
     fn the_context_keeps_no_secret_and_no_long_text() {
         let kept = context(
-            json!({ "area": "crm", "token": "abc", "note": "x".repeat(1500), "bad\0name": "a\0b" })
+            &json!({ "area": "crm", "token": "abc", "note": "x".repeat(1500), "bad\0name": "a\0b" })
                 .as_object()
                 .cloned()
                 .unwrap(),
@@ -199,6 +223,35 @@ mod tests {
         assert_eq!(kept["note"].as_str().unwrap().chars().count(), LONGEST_TEXT);
         assert!(kept["note"].as_str().unwrap().ends_with('…'));
         assert_eq!(kept["bad\u{FFFD}name"], "a\u{FFFD}b");
+    }
+
+    #[test]
+    fn secrets_are_removed_at_any_depth() {
+        let kept = context(
+            &json!({ "config": { "password": "hunter2", "theme": "warm", "items": [{ "api_key": "sk-1", "n": 1 }] } })
+                .as_object()
+                .cloned()
+                .unwrap(),
+        );
+        assert_eq!(
+            Value::Object(kept),
+            json!({ "config": { "password": REMOVED, "theme": "warm", "items": [{ "api_key": REMOVED, "n": 1 }] } })
+        );
+        assert_eq!(
+            value(&json!({ "nested": { "api_key": "sk-new" } })),
+            json!({ "nested": { "api_key": REMOVED } })
+        );
+    }
+
+    #[test]
+    fn control_characters_do_not_reach_a_terminal() {
+        assert_eq!(label("Ada\u{1b}]0;owned\u{7}"), "Ada\u{FFFD}]0;owned\u{FFFD}");
+        assert_eq!(label("evil\u{202E}gpj.exe"), "evil\u{FFFD}gpj.exe");
+        assert_eq!(label("two\nlines"), "two\u{FFFD}lines");
+        assert_eq!(
+            value(&json!("line\nbreak\tand\u{9b}31m")),
+            json!("line\nbreak\tand\u{FFFD}31m")
+        );
     }
 
     #[test]
