@@ -1,6 +1,9 @@
 //! An audit log for Laravel for Rust applications: who changed what on which record, when, with the old and new
 //! values.
 //!
+//! Early release: the API may still change before 1.0. Versions follow semver, so a change that breaks your code
+//! comes with a new minor version (0.x) and a note in CHANGELOG.md.
+//!
 //! The log watches the models an application names and writes an entry inside the transaction that changes them:
 //! inside `db::transaction`, a change and its entry are kept or rolled back together; outside one the change is
 //! stored first. What isn't a model write, such as a setting or a write that skips model events, the application
