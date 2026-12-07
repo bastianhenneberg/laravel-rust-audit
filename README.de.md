@@ -28,7 +28,7 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_audit::routes::<Us
 | Feature | Standard | Was es tut |
 | --- | --- | --- |
 | `ui` | nein | Die Seiten, mit Inertia gerendert, und `laravel audit:ui`. Ohne antworten dieselben Routen mit JSON. |
-| `mcp` | nein | Die Werkzeuge des Protokolls für MCP-Clients, auf [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.2.3 oder neuer, und `mcp::attributed`, das bei jedem Werkzeug den Inhaber des Tokens nennt. |
+| `mcp` | nein | Die Werkzeuge des Protokolls für MCP-Clients, auf [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.3, und `mcp::attributed`, das bei jedem Werkzeug den Inhaber des Tokens nennt. |
 | `typescript` | nein | `ts_rs::TS` für die Typen, die die Seiten zeigen, mit dem Präfix `Audit` (`AuditActor`, `AuditEntry`, …). |
 
 ## 1. Installieren

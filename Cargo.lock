@@ -1726,9 +1726,9 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-api-tokens"
-version = "0.2.3"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e42a83660e2008eb4ae02cc49e313c92c34f0d9d50737f65582887aa718fc543"
+checksum = "00e7ba6054ba5181dfe987bd66ad2f3d82578d38502d2e2916d4938bdef0b1f7"
 dependencies = [
  "crc",
  "form_urlencoded",
@@ -1743,7 +1743,7 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-audit"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "laravel-rust",
  "laravel-rust-api-tokens",
@@ -2065,9 +2065,9 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-mcp-access"
-version = "0.2.4"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7250f3e2f5c870b584e2ac00e4a101e61504e73f077175b7ccbe6eff7184ca26"
+checksum = "276784f1a5639ce920407eab8bd20d8b03203f7d855b25ff9c784d571135168f"
 dependencies = [
  "base64 0.23.1",
  "laravel-rust",
