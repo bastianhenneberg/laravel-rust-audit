@@ -54,7 +54,8 @@ When skills disagree, the Laravel for Rust skills win for anything the framework
   `#[expect(.., reason = "..")]`.
 - Errors are `laravel::Result`; no panics in library code.
 - An entry is written inside the transaction of its change, never queued: a change and its entry are kept or rolled
-  back together. Recording never stops; the switch hides only the pages and tools.
+  back together. Switched off, the log records nothing and its pages and tools are gone; `activate` and `deactivate`
+  write who switched, so the gap is in the log.
 - Keep as little as possible: only the columns a model names, masked ones only as changed, secrets in the context
   removed, long values shortened. Every such rule has a test.
 - Entries are never changed, only written and deleted at the end of their time.

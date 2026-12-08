@@ -11,7 +11,7 @@ use crate::{Action, Subject, audit};
 /// leaves a gap in the log, so the switch itself is never silent: switch it with [`activate`] and [`deactivate`],
 /// which write who switched and when, the last entry before the gap and the first after it.
 #[flag(name = "audit")]
-pub(crate) fn pages_on() -> bool {
+pub(crate) fn switched_on() -> bool {
     true
 }
 
@@ -39,7 +39,7 @@ pub async fn deactivate() -> laravel::Result<()> {
 ///
 /// When the switch can't be read.
 pub async fn is_active() -> laravel::Result<bool> {
-    feature::active(pages_on).await
+    feature::active(switched_on).await
 }
 
 async fn switch(on: bool) -> laravel::Result<()> {
@@ -49,20 +49,20 @@ async fn switch(on: bool) -> laravel::Result<()> {
     }
     let switched = || {
         audit(Action::SWITCHED)
-            .on(Subject::named("feature", <pages_on as feature::Feature>::NAME))
+            .on(Subject::named("feature", <switched_on as feature::Feature>::NAME))
             .changed("active", was, on)
     };
     // The entry is written while the log is on: before switching it off, after switching it on...
     if on {
-        feature::activate(pages_on).await?;
+        feature::activate(switched_on).await?;
         switched().await
     } else {
         switched().await?;
-        feature::deactivate(pages_on).await
+        feature::deactivate(switched_on).await
     }
 }
 
 /// Lets the log's routes answer while it is switched on, and `404` otherwise.
-pub(crate) fn while_switched_on() -> RequireFeature<pages_on> {
-    RequireFeature::new(pages_on).otherwise(async || laravel::abort(404))
+pub(crate) fn while_switched_on() -> RequireFeature<switched_on> {
+    RequireFeature::new(switched_on).otherwise(async || laravel::abort(404))
 }

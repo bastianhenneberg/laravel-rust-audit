@@ -41,7 +41,7 @@ async fn switching_the_pages_is_written_to_the_log(app: Application) -> laravel:
 }
 
 #[laravel::test(app = common::create)]
-async fn switching_the_pages_on_again_is_written_too(app: Application) -> laravel::Result<()> {
+async fn switching_the_log_on_again_is_written_too(app: Application) -> laravel::Result<()> {
     app.command("audit:disable").await.assert_successful();
     app.command("audit:enable")
         .await

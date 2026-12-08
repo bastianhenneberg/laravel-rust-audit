@@ -33,6 +33,6 @@ pub async fn menu<U: AuditViewer>() -> laravel::Result<Vec<MenuItem>> {
     Ok(vec![MenuItem {
         label: "audit.title",
         href: route!(crate::http::index::<U>)?,
-        flag: <crate::switch::pages_on as Feature>::NAME,
+        flag: <crate::switch::switched_on as Feature>::NAME,
     }])
 }

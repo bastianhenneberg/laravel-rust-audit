@@ -26,7 +26,7 @@ impl Action {
     pub const UPDATED: Action = Action::new("updated");
     /// A model was deleted.
     pub const DELETED: Action = Action::new("deleted");
-    /// The audit log's pages were switched on or off; recording never stops.
+    /// The audit log was switched on or off: the first entry after the gap, or the last before it.
     pub const SWITCHED: Action = Action::new("audit.switched");
 
     /// The actions the log writes itself.
