@@ -259,7 +259,8 @@ pub mod mcp {
 
     use laravel::model::update;
     use laravel_rust_mcp_access::{
-        Access, Called, Effect, McpAccessServiceProvider, McpArea, McpHolder, McpRequest, NewToken, Notice, Tool, issue,
+        Access, Called, Effect, McpAccessServiceProvider, McpArea, McpHolder, McpRequest, NewToken, Notice, SwitchedOn,
+        Tool, issue,
     };
     use serde_json::{Map, Value};
 
@@ -289,6 +290,14 @@ pub mod mcp {
 
         fn token_holder_id(&self) -> i64 {
             self.id
+        }
+
+        fn may_use_tokens(&self) -> impl Future<Output = laravel::Result<bool>> + Send {
+            std::future::ready(Ok(true))
+        }
+
+        fn may_grant(&self, _: &Ability) -> impl Future<Output = laravel::Result<bool>> + Send {
+            std::future::ready(Ok(true))
         }
     }
 
@@ -368,6 +377,10 @@ pub mod mcp {
             Map::from_iter([("type".to_owned(), json!("object"))])
         }
 
+        fn is_switched_on(&self) -> SwitchedOn<'_> {
+            Box::pin(laravel::feature::active(promoting))
+        }
+
         fn call<'a>(&'a self, user: &'a User, _: Value, _: &'a McpRequest) -> Called<'a> {
             Box::pin(async move {
                 let mut user = user.clone();
@@ -380,6 +393,12 @@ pub mod mcp {
     /// A token of `user` that only reads.
     pub async fn token(user: &User) -> laravel::Result<String> {
         issued(user, Access::Read).await
+    }
+
+    /// The switch of a package that would bring [`Promote`]: the log's wrapper keeps it.
+    #[laravel::feature::flag(name = "promoting")]
+    pub fn promoting() -> bool {
+        true
     }
 
     /// A token of `user` that also writes.

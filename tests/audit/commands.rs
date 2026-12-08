@@ -29,7 +29,7 @@ async fn switching_the_pages_is_written_to_the_log(app: Application) -> laravel:
     app.command("audit:disable")
         .await
         .assert_successful()
-        .assert_error_output_contains("The audit log's pages are off; entries are still written.");
+        .assert_error_output_contains("The audit log is off: nothing is recorded until it is on again.");
     assert!(!laravel_rust_audit::is_active().await?);
     // Switching to what it already is writes nothing.
     app.command("audit:disable").await.assert_successful();
@@ -46,7 +46,7 @@ async fn switching_the_pages_on_again_is_written_too(app: Application) -> larave
     app.command("audit:enable")
         .await
         .assert_successful()
-        .assert_error_output_contains("The audit log's pages are on.");
+        .assert_error_output_contains("The audit log is on.");
 
     assert!(laravel_rust_audit::is_active().await?);
     assert_eq!(written().await?.len(), 2);
@@ -103,6 +103,40 @@ async fn pruning_works_through_more_than_one_batch(app: Application) -> laravel:
         .assert_error_output_contains("Deleted 2500 old entries.");
 
     assert_eq!(db::table("audit_entries").count().await?, 0);
+
+    Ok(())
+}
+
+fn pruning_at_dawn() -> Application {
+    common::configure_with(|| common::provider().prune_daily_at("05:50")).create()
+}
+
+/// The log's pruning in the schedule, as `schedule:list --json` shows it.
+async fn scheduled_pruning(app: &Application) -> laravel::Result<Option<serde_json::Value>> {
+    let listed = app.command("schedule:list --json").await;
+    listed.assert_successful();
+    let tasks: Vec<serde_json::Value> = serde_json::from_str(listed.output().trim())?;
+
+    Ok(tasks.into_iter().find(|task| {
+        task["command"]
+            .as_str()
+            .is_some_and(|command| command.ends_with(" audit:prune"))
+    }))
+}
+
+#[laravel::test(app = common::create)]
+async fn the_log_prunes_itself_every_day_on_one_runner(app: Application) -> laravel::Result<()> {
+    let pruning = scheduled_pruning(&app).await?.unwrap();
+
+    assert_eq!(pruning["expression"], "23 3 * * *");
+    assert_eq!(pruning["on_one_server"], true);
+
+    Ok(())
+}
+
+#[laravel::test(app = pruning_at_dawn)]
+async fn the_pruning_runs_at_the_time_the_application_set(app: Application) -> laravel::Result<()> {
+    assert_eq!(scheduled_pruning(&app).await?.unwrap()["expression"], "50 5 * * *");
 
     Ok(())
 }

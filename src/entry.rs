@@ -246,7 +246,7 @@ impl FieldChange {
     }
 }
 
-/// Writes an entry for `action` on `subject`, by whoever acts here.
+/// Writes an entry for `action` on `subject`, by whoever acts here; nothing while the log is switched off.
 pub(crate) async fn write(
     action: Action,
     subject: Subject,
@@ -262,6 +262,10 @@ pub(crate) async fn write(
     }
     if let Some(fault) = subject.fault() {
         return Err(laravel::abort_with(500, fault));
+    }
+
+    if !crate::is_active().await? {
+        return Ok(());
     }
 
     let actor = actor::current();

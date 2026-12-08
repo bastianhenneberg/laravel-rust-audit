@@ -175,3 +175,47 @@ async fn a_change_through_mcp_names_the_tokens_holder_and_the_token(app: Applica
 
     Ok(())
 }
+
+/// The names of the tools a token sees.
+async fn listed(app: &Application, token: &str) -> Vec<String> {
+    let response = rpc(app, token, "tools/list", json!({})).await;
+    response.assert_ok();
+    response.json()["result"]["tools"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|tool| tool["name"].as_str().map(str::to_owned))
+        .collect()
+}
+
+#[laravel::test(app = create_mcp)]
+async fn switched_off_the_logs_tools_are_gone_and_the_others_keep_their_own_switch(
+    app: Application,
+) -> laravel::Result<()> {
+    let ada = User::admin().await?;
+    let token = writing_token(&ada).await?;
+
+    laravel_rust_audit::deactivate().await?;
+    assert_eq!(listed(&app, &token).await, ["users_promote_self"]);
+    let answer = rpc(
+        &app,
+        &token,
+        "tools/call",
+        json!({ "name": "audit_entries_list", "arguments": {} }),
+    )
+    .await;
+    assert_eq!(
+        answer.json()["error"]["message"],
+        json!("Unknown tool: audit_entries_list")
+    );
+
+    laravel::feature::deactivate(crate::common::mcp::promoting).await?;
+    assert_eq!(listed(&app, &token).await, Vec::<String>::new());
+
+    laravel_rust_audit::activate().await?;
+    let names = listed(&app, &token).await;
+    assert!(names.contains(&"audit_entries_list".to_owned()), "{names:?}");
+    assert!(!names.contains(&"users_promote_self".to_owned()), "{names:?}");
+
+    Ok(())
+}

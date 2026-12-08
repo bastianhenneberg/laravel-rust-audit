@@ -3,6 +3,35 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## [0.3.0] - 2026-12-08
+
+**Switched off, the log records nothing.** Until 0.2 the switch only hid the pages and the tools, and recording went
+on. Now `deactivate()` stops the log as a whole; the entries written before stay, and the gap is on record.
+
+### Upgrading
+
+1. Raise the dependency to `0.3`. With the feature `mcp`, raise laravel-rust-mcp-access and laravel-rust-api-tokens to
+   `0.4` along with it; their changelogs say what a holder and an administration now answer.
+2. If your installation needs a log that never stops, don't switch it off: `deactivate()` now ends the recording, not
+   only the pages. Switch it only through `activate()`/`deactivate()` or `audit:enable`/`audit:disable`, which write
+   who switched; `feature::deactivate` would leave the gap unnamed.
+3. Show the log in your menu with `menu::<User>().await?` instead of a link of your own, if you like.
+
+### Added
+
+- `menu::<U>()`: the log's page for the application's menu, none while it is off.
+- `prune_daily_at` on the provider: when `audit:prune` runs, 03:23 UTC unless set.
+- The log's MCP tools are missing from `tools/list` while it is off, through laravel-rust-mcp-access's
+  `Tool::is_switched_on`; `mcp::attributed` keeps the switch of each tool it wraps.
+
+### Changed
+
+- Off, no entry is written: neither the model writes the log watches nor the application's own `audit(...)` calls.
+  `deactivate()` writes `audit.switched` before it switches off, `activate()` after it switches on, so the gap is
+  named on both ends. `audit:disable` says so.
+- The switch's routes check through the framework's `RequireFeature`, in front of `Authenticate`, as before.
+- Requires laravel-rust-mcp-access 0.4 with `mcp`.
+
 ## [0.2.0] - 2026-12-07
 
 Updating from 0.1.1: with the feature `mcp`, raise laravel-rust-mcp-access to `0.3` and laravel-rust-api-tokens to `0.3`

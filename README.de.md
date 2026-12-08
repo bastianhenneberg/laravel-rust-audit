@@ -24,7 +24,7 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_audit::routes::<Us
 ## Voraussetzungen
 
 - Rust 1.99 oder neuer
-- `laravel-rust` 0.2 mit einem Datenbanktreiber und der Tabelle `features` (`laravel::feature::table!()`), in der der Schalter der Seiten liegt
+- `laravel-rust` 0.2 mit einem Datenbanktreiber und der Tabelle `features` (`laravel::feature::table!()`), in der der Schalter des Protokolls liegt
 - PostgreSQL, MySQL 8.4, MariaDB 11.8 oder SQLite; die Tests laufen auf allen vier
 
 | Feature | Standard | Was es tut |
@@ -75,7 +75,7 @@ Application::configure().with_providers(|providers| {
 | `keep_for(dauer)` | Wie lange Einträge aufbewahrt werden, mindestens 30 Tage; ohne Angabe 365. |
 | `without_ip()` | Bewahrt keine Adresse der Anfrage auf, nur ihre ID. |
 
-Der Provider hängt an die Gruppen `web` und `api` eine Middleware, die sich ID und Adresse der Anfrage merkt, und in der Gruppe `web`, wer angemeldet ist; die Einträge einer geplanten Aufgabe nennt er nach der Aufgabe; über die ID gehört ein Eintrag zu den Logs der Anfrage und zu dem, was andere Pakete wie laravel-rust-mcp-access dazu festgehalten haben. Er plant `audit:prune` täglich um 03:23 auf einem Runner; der Scheduler läuft also wie gewohnt.
+Der Provider hängt an die Gruppen `web` und `api` eine Middleware, die sich ID und Adresse der Anfrage merkt, und in der Gruppe `web`, wer angemeldet ist; die Einträge einer geplanten Aufgabe nennt er nach der Aufgabe; über die ID gehört ein Eintrag zu den Logs der Anfrage und zu dem, was andere Pakete wie laravel-rust-mcp-access dazu festgehalten haben. Er plant `audit:prune` täglich um 03:23 UTC auf einem Runner, oder zur Zeit, die `prune_daily_at("HH:MM")` setzt; der Scheduler läuft also wie gewohnt.
 
 ## 3. Migrieren
 
@@ -166,14 +166,16 @@ Die Liste lässt sich über die Abfrage eingrenzen: `subject=user:5` (ein Datens
 
 ## 6. Der Schalter
 
-Nach der Installation sind die Seiten an. Der Feature-Flag `audit` blendet sie für die ganze Installation aus:
+Nach der Installation ist das Protokoll an. Der Feature-Flag `audit` schaltet es für die ganze Installation aus:
 
 ```sh
 laravel audit:disable
 laravel audit:enable
 ```
 
-Aus eigenem Code tun `laravel_rust_audit::activate()`, `deactivate()` und `is_active()` dasselbe. **Das Aufzeichnen hört nie auf**: Der Schalter blendet nur Seiten und Werkzeuge aus, und das Umschalten selbst wird protokolliert, als `audit.switched`.
+Aus eigenem Code tun `laravel_rust_audit::activate()`, `deactivate()` und `is_active()` dasselbe. **Aus wird nichts aufgezeichnet**: Die Seiten antworten `404`, `menu()` liefert nichts, die Werkzeuge sind weg, und kein Eintrag wird geschrieben. Die vorher geschriebenen Einträge bleiben und sind wieder da, sobald es an ist. Die Lücke selbst steht im Protokoll: Das Ausschalten schreibt `audit.switched` mit dem, der es tat, als letzten Eintrag vor der Lücke, das Einschalten als ersten danach. Schalte es nur darüber, nicht mit `feature::deactivate`, das die Lücke unbenannt ließe.
+
+`laravel_rust_audit::menu::<User>().await?` liefert die Seite des Protokolls für dein Menü, mit Textschlüssel, Link und Flag; zeige sie dem, dem `may_read_audit` ja sagt.
 
 ## Eigene Einträge schreiben
 
@@ -323,8 +325,8 @@ Jedes Werkzeug fragt `may_read_audit`, bevor es seine Argumente liest, und antwo
 | Befehl | Was er tut |
 | --- | --- |
 | `audit:list` | Listet die neuesten Einträge; `--subject`, `--actor`, `--action` und `--limit` (25) grenzen ein. |
-| `audit:enable`, `audit:disable` | Blendet Seiten und Werkzeuge für die ganze Installation ein oder aus. Aufgezeichnet wird weiter. |
-| `audit:prune` | Löscht Einträge, die älter sind als die Frist, in Stapeln. Täglich geplant. |
+| `audit:enable`, `audit:disable` | Schaltet das Protokoll für die ganze Installation an oder aus: Aus wird nichts aufgezeichnet, und Seiten und Werkzeuge sind weg. |
+| `audit:prune` | Löscht Einträge, die älter sind als die Frist, in Stapeln. Das Paket plant ihn täglich ein. |
 | `audit:ui` | Schreibt die Seiten nach `resources/js` (mit `ui`). |
 
 ## Aktualisieren

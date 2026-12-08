@@ -117,15 +117,24 @@ async fn the_entries_page_with_a_cursor(app: Application) -> laravel::Result<()>
 }
 
 #[laravel::test(app = common::create)]
-async fn the_switch_hides_the_pages_but_recording_goes_on(app: Application) -> laravel::Result<()> {
+async fn switched_off_the_log_is_gone_records_nothing_and_notes_the_gap(app: Application) -> laravel::Result<()> {
     let ada = User::admin().await?;
     laravel_rust_audit::deactivate().await?;
 
     app.get("/admin/audit").acting_as(&ada).await.assert_not_found();
+    assert_eq!(laravel_rust_audit::menu::<User>().await?, Vec::new());
     User::member().await?;
-
     let actions: Vec<String> = db::table("audit_entries").order_by("id").pluck("action").await?;
-    assert_eq!(actions, ["created", "audit.switched", "created"]);
+    assert_eq!(actions, ["created", "audit.switched"]);
+
+    laravel_rust_audit::activate().await?;
+    User::member().await?;
+    let actions: Vec<String> = db::table("audit_entries").order_by("id").pluck("action").await?;
+    assert_eq!(actions, ["created", "audit.switched", "audit.switched", "created"]);
+    app.get("/admin/audit").acting_as(&ada).await.assert_ok();
+    let [item] = laravel_rust_audit::menu::<User>().await?.try_into().expect("one page");
+    assert_eq!((item.label, item.flag), ("audit.title", "audit"));
+    assert!(item.href.ends_with("/admin/audit"), "{}", item.href);
 
     Ok(())
 }

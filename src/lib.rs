@@ -42,6 +42,7 @@ pub mod http;
 mod listing;
 #[cfg(feature = "mcp")]
 pub mod mcp;
+mod menu;
 mod record;
 mod settings;
 #[cfg(any(feature = "ui", feature = "mcp"))]
@@ -66,6 +67,7 @@ pub use actor::{Actor, act_as};
 pub use auditable::{Auditable, Audited};
 pub use entry::{AuditEntry, FieldChange, Subject};
 pub use listing::{AuditFilter, PER_PAGE, find, list};
+pub use menu::{MenuItem, menu};
 pub use record::{NewEntry, PendingEntry, audit, audit_deleted, audit_updated};
 pub use switch::{activate, deactivate, is_active};
 #[cfg(feature = "ui")]
@@ -126,6 +128,14 @@ impl<U> AuditServiceProvider<U> {
         self
     }
 
+    /// Prune the log every day at `time`, `HH:MM` in UTC; 03:23 unless set. The package schedules `audit:prune`
+    /// itself, on one runner. An invalid time keeps the application from starting.
+    #[must_use]
+    pub fn prune_daily_at(mut self, time: impl Into<String>) -> Self {
+        self.settings.prune_at = time.into();
+        self
+    }
+
     /// Keep no address of the request a change was made in; only its id.
     #[must_use]
     pub fn without_ip(mut self) -> Self {
@@ -159,7 +169,10 @@ impl<U: AuditViewer> ServiceProvider for AuditServiceProvider<U> {
         app.instance(self.settings.clone());
         app.migrations().add(migrations());
         app.discover(env!("CARGO_CRATE_NAME"));
-        app.schedule().command("audit:prune").daily_at("03:23").on_one_runner();
+        app.schedule()
+            .command("audit:prune")
+            .daily_at(&self.settings.prune_at)
+            .on_one_runner();
         app.middleware().web(|web| {
             web.append(actor::NoteOrigin);
             web.append(actor::Identify::<U>::new());
@@ -202,7 +215,7 @@ impl<U: AuditViewer> AuditServiceProvider<U> {
 ///
 /// `/audit` (the entries, newest first) and `/audit/{audit_entry}` (one entry). Mount them among the application's
 /// web routes under the prefix it chooses. Who may read them, the application answers through
-/// [`AuditViewer::may_read_audit`]; to anyone else, and while the pages are [switched off](deactivate), they answer
+/// [`AuditViewer::may_read_audit`]; to anyone else, and while the log is [switched off](deactivate), they answer
 /// `404`.
 ///
 /// ```ignore
@@ -213,7 +226,7 @@ impl<U: AuditViewer> AuditServiceProvider<U> {
 pub fn routes<U: AuditViewer>(route: &mut Router) {
     route
         .prefix("/audit")
-        .middleware(switch::WhileSwitchedOn)
+        .middleware(switch::while_switched_on())
         .middleware(Authenticate)
         .middleware(http::MayRead::<U>::new())
         .group(|route| {

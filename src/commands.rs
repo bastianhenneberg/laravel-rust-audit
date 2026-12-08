@@ -83,21 +83,21 @@ fn who(actor: &Actor) -> String {
     }
 }
 
-/// Switch the audit log's pages on.
+/// Switch the audit log on: it records again, and its pages are there.
 #[command("audit:enable")]
 pub async fn enable(console: &mut Console) -> laravel::Result<()> {
     crate::act_as(&Actor::console("audit:enable"));
     switch::activate().await?;
-    console.success("The audit log's pages are on.");
+    console.success("The audit log is on.");
     Ok(())
 }
 
-/// Switch the audit log's pages off; entries are still written.
+/// Switch the audit log off: nothing is recorded, and its pages are gone. The entries written stay.
 #[command("audit:disable")]
 pub async fn disable(console: &mut Console) -> laravel::Result<()> {
     crate::act_as(&Actor::console("audit:disable"));
     switch::deactivate().await?;
-    console.success("The audit log's pages are off; entries are still written.");
+    console.success("The audit log is off: nothing is recorded until it is on again.");
     Ok(())
 }
 

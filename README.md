@@ -24,7 +24,7 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_audit::routes::<Us
 ## Requirements
 
 - Rust 1.99 or newer
-- `laravel-rust` 0.2 with a database driver, and the `features` table (`laravel::feature::table!()`), where the switch of the pages is kept
+- `laravel-rust` 0.2 with a database driver, and the `features` table (`laravel::feature::table!()`), where the log's switch is kept
 - PostgreSQL, MySQL 8.4, MariaDB 11.8 or SQLite; the tests run on all four
 
 | Feature | Default | What it does |
@@ -75,7 +75,7 @@ Application::configure().with_providers(|providers| {
 | `keep_for(duration)` | How long entries are kept, at least 30 days; 365 unless set. |
 | `without_ip()` | Keeps no address of the request a change was made in, only its ID. |
 
-The provider adds middleware to the `web` and `api` groups that notes the request's ID and address, and in the `web` group who is signed in; it names a scheduled task's entries after the task; the ID ties an entry to the request's logs and to what other packages, such as laravel-rust-mcp-access, logged about it. It schedules `audit:prune` daily at 03:23 on one runner, so run your scheduler as usual.
+The provider adds middleware to the `web` and `api` groups that notes the request's ID and address, and in the `web` group who is signed in; it names a scheduled task's entries after the task; the ID ties an entry to the request's logs and to what other packages, such as laravel-rust-mcp-access, logged about it. It schedules `audit:prune` daily at 03:23 UTC on one runner, or at the time `prune_daily_at("HH:MM")` sets, so run your scheduler as usual.
 
 ## 3. Migrate
 
@@ -166,14 +166,16 @@ The list narrows down by query: `subject=user:5` (one record), `actor=user:5`, o
 
 ## 6. The switch
 
-The pages are on once installed. The feature flag `audit` hides them for the whole installation:
+The log is on once installed. The feature flag `audit` switches it off for the whole installation:
 
 ```sh
 laravel audit:disable
 laravel audit:enable
 ```
 
-From your own code, `laravel_rust_audit::activate()`, `deactivate()` and `is_active()` do the same. **Recording never stops**: the switch hides only the pages and the tools, and switching it is itself written to the log, as `audit.switched`.
+From your own code, `laravel_rust_audit::activate()`, `deactivate()` and `is_active()` do the same. **Off, nothing is recorded**: the pages answer `404`, `menu()` lists nothing, the tools are gone, and no entry is written. The entries written before stay and are there again once it is on. The gap itself is on record: switching off writes `audit.switched` with who did it as the last entry before the gap, switching on as the first after it. Switch it only through these, not with `feature::deactivate`, which would leave the gap unnamed.
+
+`laravel_rust_audit::menu::<User>().await?` lists the log's page for your menu, with its label key, link and flag; show it to whom `may_read_audit` says yes.
 
 ## Writing your own entries
 
@@ -321,8 +323,8 @@ Each tool asks `may_read_audit` before it reads its arguments and answers "not f
 | Command | What it does |
 | --- | --- |
 | `audit:list` | Lists the newest entries; `--subject`, `--actor`, `--action` and `--limit` (25) narrow it down. |
-| `audit:enable`, `audit:disable` | Shows or hides the pages and tools for the whole installation. Recording goes on. |
-| `audit:prune` | Deletes entries older than the log keeps, in batches. Scheduled daily. |
+| `audit:enable`, `audit:disable` | Switches the log on or off for the whole installation: off, nothing is recorded and the pages and tools are gone. |
+| `audit:prune` | Deletes entries older than the log keeps, in batches. Scheduled daily by the package. |
 | `audit:ui` | Writes the pages into `resources/js` (with `ui`). |
 
 ## Updating

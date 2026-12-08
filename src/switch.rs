@@ -1,21 +1,21 @@
-//! The package's one switch: whether its pages are there. Recording never stops.
+//! The package's one switch: whether the audit log is there at all.
 
-use laravel::feature::{self, flag};
-use laravel::http::{Middleware, Next};
-use laravel::prelude::*;
+use laravel::feature::{self, RequireFeature, flag};
 
 use crate::{Action, Subject, audit};
 
-/// The switch for the audit log's pages and routes, stored application-wide under `audit`, on until switched off.
+/// The switch for the audit log, stored application-wide under `audit`, on until switched off.
 ///
-/// Off, the log's routes answer `404`. Entries are still written: a switch that stopped recording would be the very
-/// gap the log exists to close. Switch it with [`activate`] and [`deactivate`], which write an entry themselves.
+/// Off, the log is gone: its routes answer `404`, [`menu`](crate::menu) lists nothing, its MCP tools are missing, and
+/// nothing is recorded. The entries written before stay and are there again once it is back on. Switching it off
+/// leaves a gap in the log, so the switch itself is never silent: switch it with [`activate`] and [`deactivate`],
+/// which write who switched and when, the last entry before the gap and the first after it.
 #[flag(name = "audit")]
 pub(crate) fn pages_on() -> bool {
     true
 }
 
-/// Switch the audit log's pages on, and note who did.
+/// Switch the audit log on, and note who did: the first entry after the gap.
 ///
 /// # Errors
 ///
@@ -24,7 +24,7 @@ pub async fn activate() -> laravel::Result<()> {
     switch(true).await
 }
 
-/// Switch the audit log's pages off, and note who did. Entries are still written.
+/// Switch the audit log off, and note who did: the last entry before nothing is recorded.
 ///
 /// # Errors
 ///
@@ -33,7 +33,7 @@ pub async fn deactivate() -> laravel::Result<()> {
     switch(false).await
 }
 
-/// Whether the audit log's pages are switched on, as stored.
+/// Whether the audit log is switched on, as stored.
 ///
 /// # Errors
 ///
@@ -44,26 +44,25 @@ pub async fn is_active() -> laravel::Result<bool> {
 
 async fn switch(on: bool) -> laravel::Result<()> {
     let was = is_active().await?;
-    if on {
-        feature::activate(pages_on).await?;
-    } else {
-        feature::deactivate(pages_on).await?;
+    if was == on {
+        return Ok(());
     }
-    if was != on {
+    let switched = || {
         audit(Action::SWITCHED)
             .on(Subject::named("feature", <pages_on as feature::Feature>::NAME))
             .changed("active", was, on)
-            .await?;
+    };
+    // The entry is written while the log is on: before switching it off, after switching it on...
+    if on {
+        feature::activate(pages_on).await?;
+        switched().await
+    } else {
+        switched().await?;
+        feature::deactivate(pages_on).await
     }
-    Ok(())
 }
 
-/// Lets a request through only while the pages are switched on; `404` otherwise.
-pub(crate) struct WhileSwitchedOn;
-
-impl Middleware for WhileSwitchedOn {
-    async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
-        laravel::abort_unless(is_active().await?, 404)?;
-        Ok(next.run(request).await)
-    }
+/// Lets the log's routes answer while it is switched on, and `404` otherwise.
+pub(crate) fn while_switched_on() -> RequireFeature<pages_on> {
+    RequireFeature::new(pages_on).otherwise(async || laravel::abort(404))
 }

@@ -8,7 +8,7 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use laravel::prelude::*;
-use laravel_rust_mcp_access::{Called, Effect, McpHolder, McpRequest, Tool, arguments};
+use laravel_rust_mcp_access::{Called, Effect, McpHolder, McpRequest, SwitchedOn, Tool, arguments};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
@@ -84,6 +84,10 @@ impl<H: McpHolder> Tool<H> for Attributed<H> {
 
     fn input_schema(&self) -> Map<String, Value> {
         self.0.input_schema()
+    }
+
+    fn is_switched_on(&self) -> SwitchedOn<'_> {
+        self.0.is_switched_on()
     }
 
     fn call<'a>(&'a self, user: &'a H, arguments: Value, request: &'a McpRequest) -> Called<'a> {
@@ -211,6 +215,10 @@ impl<H: AuditHolder> Tool<H> for AuditTool<H> {
 
     fn call<'a>(&'a self, user: &'a H, arguments: Value, _: &'a McpRequest) -> Called<'a> {
         Box::pin(self.action.run(user, arguments))
+    }
+
+    fn is_switched_on(&self) -> SwitchedOn<'_> {
+        Box::pin(crate::is_active())
     }
 }
 

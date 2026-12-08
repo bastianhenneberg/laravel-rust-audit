@@ -14,6 +14,7 @@ const DAY: u64 = 24 * 60 * 60;
 #[derive(Clone, Debug)]
 pub(crate) struct Settings {
     pub(crate) keep_for: Duration,
+    pub(crate) prune_at: String,
     pub(crate) keeps_ip: bool,
     pub(crate) actions: BTreeSet<Action>,
     pub(crate) kinds: BTreeSet<&'static str>,
@@ -23,6 +24,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             keep_for: Duration::from_secs(365 * DAY),
+            prune_at: "03:23".to_owned(),
             keeps_ip: true,
             actions: Action::BUILT_IN.iter().copied().collect(),
             kinds: BTreeSet::new(),
