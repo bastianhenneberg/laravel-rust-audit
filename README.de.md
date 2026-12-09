@@ -24,7 +24,7 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_audit::routes::<Us
 ## Voraussetzungen
 
 - Rust 1.99 oder neuer
-- `laravel-rust` 0.2 mit einem Datenbanktreiber und der Tabelle `features` (`laravel::feature::table!()`), in der der Schalter des Protokolls liegt
+- `laravel-rust` 0.3 mit einem Datenbanktreiber und der Tabelle `features` (`laravel::feature::table!()`), in der der Schalter des Protokolls liegt
 - PostgreSQL, MySQL 8.4, MariaDB 11.8 oder SQLite; die Tests laufen auf allen vier
 
 | Feature | Standard | Was es tut |

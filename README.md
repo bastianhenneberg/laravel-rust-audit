@@ -24,7 +24,7 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_audit::routes::<Us
 ## Requirements
 
 - Rust 1.99 or newer
-- `laravel-rust` 0.2 with a database driver, and the `features` table (`laravel::feature::table!()`), where the log's switch is kept
+- `laravel-rust` 0.3 with a database driver, and the `features` table (`laravel::feature::table!()`), where the log's switch is kept
 - PostgreSQL, MySQL 8.4, MariaDB 11.8 or SQLite; the tests run on all four
 
 | Feature | Default | What it does |
