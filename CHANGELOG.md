@@ -3,6 +3,14 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## [0.3.1] - 2026-12-09
+
+### Fixed
+
+- An `action`, `subject` or `actor` with a control character inside, such as a NUL, is left out of the filter like a
+  value that doesn't parse: on the log's page, in `audit_entries_list` and in `audit:list`. Before, it reached the
+  database, which refuses a NUL, and the request ended in an internal error.
+
 ## [0.3.0] - 2026-12-08
 
 **Switched off, the log records nothing.** Until 0.2 the switch only hid the pages and the tools, and recording went
