@@ -338,6 +338,7 @@ After `cargo update`, run `laravel audit:ui` with `ui`, so the pages in `resourc
 - **Only what happened.** Refused attempts are not written; the framework's and your logs have those.
 - **Signing in and acting in one request.** The account is noted when the request starts, so what a request does right after signing someone in counts as a guest's.
 - **Other ways in name their caller themselves.** In the `api` group outside MCP, the log knows a token's caller only once the code behind the guard calls `act_as`; until then an entry names a guest. A command names itself the same way.
+- **The switch holds `true` or `false`.** The framework counts any other value stored for `audit` in the `features` table as on, and replaces one that isn't JSON with the default, on. Change the switch only through the package or `laravel::feature`, never by hand in the table.
 
 ## Developing
 
