@@ -8,7 +8,8 @@ All notable changes to this crate are documented here. The format follows
 ### Documentation
 
 - The README says under Limitations that the switch holds `true` or `false`: the framework counts any other
-  value stored for `audit` in the `features` table as on. Change it only through the package or `laravel::feature`.
+  value stored for `audit` in the `features` table as on. Change it only through `audit:enable`/`audit:disable` or
+  `activate()`/`deactivate()`, not with `laravel::feature`, which would leave the gap unnamed.
 
 ## [0.3.1] - 2026-12-09
 
