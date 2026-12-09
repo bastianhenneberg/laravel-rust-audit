@@ -3,6 +3,13 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## [0.3.2] - 2026-12-09
+
+### Documentation
+
+- The README says under Limitations that the switch holds `true` or `false`: the framework counts any other
+  value stored for `audit` in the `features` table as on. Change it only through the package or `laravel::feature`.
+
 ## [0.3.1] - 2026-12-09
 
 ### Fixed
