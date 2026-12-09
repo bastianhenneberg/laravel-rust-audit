@@ -8,9 +8,9 @@ use laravel::model::{Created, Deleted, Updated};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use crate::Action;
 use crate::auditable::{Auditable, Recorded};
 use crate::entry::{self, FieldChange, Subject};
-use crate::{Action, stored};
 
 /// Starts an entry for `action`, which happened [`on`](NewEntry::on) a record.
 ///
@@ -120,7 +120,7 @@ impl PendingEntry {
     /// `field` changed from `old` to `new`. A field whose name marks a secret, such as `password` or `api_key`, is
     /// recorded only as changed.
     pub fn changed(mut self, field: &str, old: impl Serialize, new: impl Serialize) -> Self {
-        let recorded = if stored::is_secret(field) {
+        let recorded = if laravel_rust_support::is_secret_name(field) {
             Recorded::Masked
         } else {
             Recorded::Set {

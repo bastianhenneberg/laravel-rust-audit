@@ -13,6 +13,11 @@ The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
    to `0.4` in the same step: the earlier releases of this package need laravel-rust 0.2.
 2. Nothing changes in how you use the package. Its migrations take the framework's renamed `Transaction`
    and run unchanged, under the names they had, so `laravel migrate` runs none of them again.
+- Which names hold a secret is the list all Laravel for Rust packages share now, and it holds more names: every name
+  that contains `signature`, `session`, `sessid`, `api_key` or `private_key`, with `-` and `.` read as `_`, such as
+  `session_count`, `last_session_at`, `signature_required`, `api_key_id` or `private_key_path`. A column of such a
+  name that you record with its values keeps the application from starting, with a message that names it. Record it
+  with `Audited::masked` instead, leave it out of `Audited::columns`, or rename it.
 
 ### Added
 
@@ -23,6 +28,14 @@ The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
 ### Changed
 
 - Requires laravel-rust 0.3; with the `mcp` feature, laravel-rust-mcp-access 0.5.
+- Which names hold a secret comes from `laravel-rust-support`, the list the MCP log, the monitor and the developer
+  tools share. It removes everything the own list did, and more: `signature`, `session`, `sessid`, `api_key` and
+  `private_key` anywhere in a name (`session_id`, `x-hub-signature-256`, `private_key_pem`).
+- `laravel audit:ui` and `assert_ui_current` come from the same crate, with the same messages. Where they differ: a
+  file the command can't write, read or remove is an error line and exit code 1, as a missing component is, instead
+  of failing the command; a file where the command needs a folder is named as in the way, instead of failing with
+  "Not a directory"; a package folder that can't be read fails `assert_ui_current`, where it was passed over; a page
+  reached through a symbolic link counts as outdated, as the command won't write through it.
 
 ### Semver
 

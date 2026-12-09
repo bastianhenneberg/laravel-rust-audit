@@ -2,9 +2,10 @@
 //! characters that steer a terminal or turn text around.
 //!
 //! The names that mark a secret follow Rails' `filter_parameters` and the OWASP Logging Cheat Sheet's data to exclude,
-//! as laravel-rust-mcp-access keeps them out of its log. The same cheat sheet asks to remove control characters, which
-//! `audit:list` would otherwise hand to the operator's terminal.
+//! in the list all Laravel for Rust packages share in laravel-rust-support. The same cheat sheet asks to remove
+//! control characters, which `audit:list` would otherwise hand to the operator's terminal.
 
+use laravel_rust_support::{REMOVED, is_secret_name};
 use serde_json::{Map, Value};
 
 /// The longest text an entry keeps as it is, in characters.
@@ -12,52 +13,6 @@ const LONGEST_TEXT: usize = 1000;
 
 /// The longest name an entry keeps, in characters: the columns hold 255.
 const LONGEST_LABEL: usize = 255;
-
-/// What a secret's value becomes.
-const REMOVED: &str = "[removed]";
-
-/// Parts of a name that mark it as a secret wherever they appear, compared without regard to case.
-const SECRET_PARTS: &[&str] = &[
-    "passw",
-    "passphrase",
-    "secret",
-    "token",
-    "crypt",
-    "credential",
-    "authorization",
-    "bearer",
-    "cookie",
-    "certificate",
-];
-
-/// Words that mark a name as a secret only as a whole word of it, so that `pinned` stays readable.
-const SECRET_WORDS: &[&str] = &[
-    "pwd", "apikey", "otp", "totp", "pin", "jwt", "salt", "ssn", "cvv", "cvc", "sid", "dsn", "mnemonic",
-];
-
-/// Last words that mark a name as a secret, as in `api_key` or `recovery_codes`, unless the word before is one of
-/// [`NOT_SECRET_BEFORE`].
-const SECRET_LAST_WORDS: &[&str] = &["key", "keys", "code", "codes"];
-
-/// Words before a last word of [`SECRET_LAST_WORDS`] that name something nobody keeps secret, such as `primary_key`.
-const NOT_SECRET_BEFORE: &[&str] = &[
-    "primary",
-    "foreign",
-    "sort",
-    "cache",
-    "partition",
-    "zip",
-    "postal",
-    "country",
-    "status",
-    "error",
-    "language",
-    "currency",
-    "area",
-    "response",
-    "exit",
-    "color",
-];
 
 /// A value as an entry keeps it: texts no longer than [`LONGEST_TEXT`] and without control characters but line breaks
 /// and tabs, and in an object at any depth, the value of every field whose name marks a secret removed.
@@ -84,7 +39,7 @@ pub(crate) fn context(context: &Map<String, Value>) -> Map<String, Value> {
 }
 
 fn field(name: &str, value: &Value) -> Value {
-    if is_secret(name) {
+    if is_secret_name(name) {
         Value::String(REMOVED.to_owned())
     } else {
         self::value(value)
@@ -94,47 +49,6 @@ fn field(name: &str, value: &Value) -> Value {
 /// A name as an entry keeps it, on one line: no longer than its column holds, without control characters.
 pub(crate) fn label(name: &str) -> String {
     cleaned(&shortened(name, LONGEST_LABEL), Keep::Nothing)
-}
-
-/// Whether a field named `name` holds a secret, so that only that it changed is kept.
-pub(crate) fn is_secret(name: &str) -> bool {
-    let lower = name.to_lowercase();
-    if SECRET_PARTS.iter().any(|part| lower.contains(part)) {
-        return true;
-    }
-
-    let words: Vec<String> = words(name).collect();
-    if words.iter().any(|word| SECRET_WORDS.contains(&word.as_str())) {
-        return true;
-    }
-    match words.as_slice() {
-        [.., before, last] if SECRET_LAST_WORDS.contains(&last.as_str()) => {
-            !NOT_SECRET_BEFORE.contains(&before.as_str())
-        }
-        [last] => SECRET_LAST_WORDS.contains(&last.as_str()),
-        _ => false,
-    }
-}
-
-/// The words of a name, in lower case: split at anything but letters and digits, and where a capital follows a small
-/// letter, as in `oneTimeCode`.
-fn words(name: &str) -> impl Iterator<Item = String> {
-    let mut words: Vec<String> = Vec::new();
-    let mut current = String::new();
-    let mut previous_lower = false;
-    for character in name.chars() {
-        let starts_word = !character.is_alphanumeric() || (character.is_uppercase() && previous_lower);
-        if starts_word && !current.is_empty() {
-            words.push(std::mem::take(&mut current));
-        }
-        if character.is_alphanumeric() {
-            current.extend(character.to_lowercase());
-        }
-        previous_lower = character.is_lowercase();
-    }
-    words.push(current);
-
-    words.into_iter().filter(|word| !word.is_empty())
 }
 
 fn shortened(text: &str, longest: usize) -> String {
@@ -192,8 +106,12 @@ mod tests {
             "privateKey",
             "recovery_codes",
             "code",
+            "session_id",
+            "session",
+            "signature",
+            "idempotency_key",
         ] {
-            assert!(is_secret(secret), "{secret}");
+            assert!(is_secret_name(secret), "{secret}");
         }
         for open in [
             "name",
@@ -205,7 +123,7 @@ mod tests {
             "area",
             "enabled",
         ] {
-            assert!(!is_secret(open), "{open}");
+            assert!(!is_secret_name(open), "{open}");
         }
     }
 

@@ -37,6 +37,10 @@ laravel-rust = { version = "0.3.0", default-features = false, features = ["datab
 serde = { version = "1", features = ["derive"] }
 # serde_json (MIT/Apache-2.0) comes with the framework: an entry keeps its changes and context as JSON documents.
 serde_json = "1"
+# What the Laravel for Rust packages share (MIT, laravel-rust-support, with no dependency the framework doesn't bring):
+# which names hold a secret, the same list as the MCP log, the monitor and the developer tools, and `laravel audit:ui`
+# with `assert_ui_current`.
+laravel-rust-support = "0.1"
 # The framework logs through tracing (MIT) and brings it along: how many entries a prune deleted, and a value that
 # can't be stored.
 tracing = "0.1"

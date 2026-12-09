@@ -85,7 +85,7 @@ impl<M: Model> Audited<M> {
     pub(crate) fn open_secrets(&self) -> impl Iterator<Item = &'static str> {
         self.columns
             .iter()
-            .filter(|column| column.values.is_some() && crate::stored::is_secret(column.name))
+            .filter(|column| column.values.is_some() && laravel_rust_support::is_secret_name(column.name))
             .map(|column| column.name)
     }
 
