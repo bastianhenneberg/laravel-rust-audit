@@ -5,7 +5,7 @@
 //! in the list all Laravel for Rust packages share in laravel-rust-support. The same cheat sheet asks to remove
 //! control characters, which `audit:list` would otherwise hand to the operator's terminal.
 
-use laravel_rust_support::{REMOVED, is_secret_name};
+use laravel_rust_support::{REMOVED, SecretNames};
 use serde_json::{Map, Value};
 
 /// The longest text an entry keeps as it is, in characters.
@@ -16,14 +16,14 @@ const LONGEST_LABEL: usize = 255;
 
 /// A value as an entry keeps it: texts no longer than [`LONGEST_TEXT`] and without control characters but line breaks
 /// and tabs, and in an object at any depth, the value of every field whose name marks a secret removed.
-pub(crate) fn value(value: &Value) -> Value {
+pub(crate) fn value(value: &Value, secret_names: &SecretNames) -> Value {
     match value {
         Value::String(text) => Value::String(cleaned(&shortened(text, LONGEST_TEXT), Keep::LineBreaks)),
-        Value::Array(items) => Value::Array(items.iter().map(self::value).collect()),
+        Value::Array(items) => Value::Array(items.iter().map(|item| self::value(item, secret_names)).collect()),
         Value::Object(fields) => Value::Object(
             fields
                 .iter()
-                .map(|(name, value)| (cleaned(name, Keep::Nothing), field(name, value)))
+                .map(|(name, value)| (cleaned(name, Keep::Nothing), field(name, value, secret_names)))
                 .collect(),
         ),
         other => other.clone(),
@@ -31,18 +31,18 @@ pub(crate) fn value(value: &Value) -> Value {
 }
 
 /// What the code said about an entry, kept as a [`value`] is.
-pub(crate) fn context(context: &Map<String, Value>) -> Map<String, Value> {
+pub(crate) fn context(context: &Map<String, Value>, secret_names: &SecretNames) -> Map<String, Value> {
     context
         .iter()
-        .map(|(name, value)| (cleaned(name, Keep::Nothing), field(name, value)))
+        .map(|(name, value)| (cleaned(name, Keep::Nothing), field(name, value, secret_names)))
         .collect()
 }
 
-fn field(name: &str, value: &Value) -> Value {
-    if is_secret_name(name) {
+fn field(name: &str, value: &Value, secret_names: &SecretNames) -> Value {
+    if secret_names.is_secret(name) {
         Value::String(REMOVED.to_owned())
     } else {
-        self::value(value)
+        self::value(value, secret_names)
     }
 }
 
@@ -111,7 +111,7 @@ mod tests {
             "signature",
             "idempotency_key",
         ] {
-            assert!(is_secret_name(secret), "{secret}");
+            assert!(laravel_rust_support::is_secret_name(secret), "{secret}");
         }
         for open in [
             "name",
@@ -123,7 +123,7 @@ mod tests {
             "area",
             "enabled",
         ] {
-            assert!(!is_secret_name(open), "{open}");
+            assert!(!laravel_rust_support::is_secret_name(open), "{open}");
         }
     }
 
@@ -134,6 +134,7 @@ mod tests {
                 .as_object()
                 .cloned()
                 .unwrap(),
+            &SecretNames::default(),
         );
 
         assert_eq!(kept["area"], "crm");
@@ -150,13 +151,14 @@ mod tests {
                 .as_object()
                 .cloned()
                 .unwrap(),
+            &SecretNames::default(),
         );
         assert_eq!(
             Value::Object(kept),
             json!({ "config": { "password": REMOVED, "theme": "warm", "items": [{ "api_key": REMOVED, "n": 1 }] } })
         );
         assert_eq!(
-            value(&json!({ "nested": { "api_key": "sk-new" } })),
+            value(&json!({ "nested": { "api_key": "sk-new" } }), &SecretNames::default()),
             json!({ "nested": { "api_key": REMOVED } })
         );
     }
@@ -167,7 +169,7 @@ mod tests {
         assert_eq!(label("evil\u{202E}gpj.exe"), "evil\u{FFFD}gpj.exe");
         assert_eq!(label("two\nlines"), "two\u{FFFD}lines");
         assert_eq!(
-            value(&json!("line\nbreak\tand\u{9b}31m")),
+            value(&json!("line\nbreak\tand\u{9b}31m"), &SecretNames::default()),
             json!("line\nbreak\tand\u{FFFD}31m")
         );
     }
@@ -175,10 +177,14 @@ mod tests {
     #[test]
     fn values_and_labels_are_shortened_to_what_their_columns_hold() {
         assert_eq!(
-            value(&json!(["y".repeat(1001)]))[0].as_str().unwrap().chars().count(),
+            value(&json!(["y".repeat(1001)]), &SecretNames::default())[0]
+                .as_str()
+                .unwrap()
+                .chars()
+                .count(),
             1000
         );
-        assert_eq!(value(&json!({ "a": 1 })), json!({ "a": 1 }));
+        assert_eq!(value(&json!({ "a": 1 }), &SecretNames::default()), json!({ "a": 1 }));
         assert_eq!(label(&"ä".repeat(300)).chars().count(), LONGEST_LABEL);
         assert_eq!(label("Ada"), "Ada");
     }

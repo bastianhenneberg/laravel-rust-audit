@@ -2,7 +2,7 @@
 
 use laravel::model::model;
 use laravel::testing::prelude::*;
-use laravel_rust_audit::{Action, AuditServiceProvider, Auditable, Audited};
+use laravel_rust_audit::{Action, AuditServiceProvider, Auditable, Audited, SecretNames};
 
 use crate::common::{self, MODULE_SWITCHED, User};
 
@@ -82,4 +82,30 @@ async fn a_secret_recorded_with_its_values_stops_the_boot() {
         error.contains("`device.api_token` looks like a secret; record it with `Audited::masked`"),
         "{error}"
     );
+}
+
+#[laravel::test]
+async fn the_secret_names_decide_before_or_after_the_model_is_named() {
+    assert_eq!(
+        boot_fault(|| common::provider()
+            .audit::<Device>()
+            .secret_names(SecretNames::default().except(["api_token"])))
+        .await,
+        None
+    );
+    assert_eq!(
+        boot_fault(|| common::provider()
+            .secret_names(SecretNames::default().except(["api_token"]))
+            .audit::<Device>())
+        .await,
+        None
+    );
+    let error = boot_fault(|| {
+        common::provider()
+            .secret_names(SecretNames::default().also(["name"]).except(["api_token"]))
+            .audit::<Device>()
+    })
+    .await
+    .expect("booting should fail");
+    assert!(error.contains(".name` looks like a secret"), "{error}");
 }

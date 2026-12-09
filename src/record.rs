@@ -120,13 +120,9 @@ impl PendingEntry {
     /// `field` changed from `old` to `new`. A field whose name marks a secret, such as `password` or `api_key`, is
     /// recorded only as changed.
     pub fn changed(mut self, field: &str, old: impl Serialize, new: impl Serialize) -> Self {
-        let recorded = if laravel_rust_support::is_secret_name(field) {
-            Recorded::Masked
-        } else {
-            Recorded::Set {
-                old: Some(serde_json::to_value(old).unwrap_or(Value::Null)),
-                new: Some(serde_json::to_value(new).unwrap_or(Value::Null)),
-            }
+        let recorded = Recorded::Set {
+            old: Some(serde_json::to_value(old).unwrap_or(Value::Null)),
+            new: Some(serde_json::to_value(new).unwrap_or(Value::Null)),
         };
         self.changes.push(FieldChange::of(field, recorded));
         self

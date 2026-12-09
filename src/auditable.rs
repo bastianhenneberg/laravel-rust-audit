@@ -80,12 +80,12 @@ impl<M: Model> Audited<M> {
         self.columns.iter().map(|column| column.name).collect()
     }
 
-    /// The columns recorded with their values whose names mark a secret, such as `two_factor_secret`: they belong in
+    /// The columns recorded with their values: one whose name marks a secret, such as `two_factor_secret`, belongs in
     /// [`masked`](Audited::masked).
-    pub(crate) fn open_secrets(&self) -> impl Iterator<Item = &'static str> {
+    pub(crate) fn with_values(&self) -> impl Iterator<Item = &'static str> {
         self.columns
             .iter()
-            .filter(|column| column.values.is_some() && laravel_rust_support::is_secret_name(column.name))
+            .filter(|column| column.values.is_some())
             .map(|column| column.name)
     }
 

@@ -3,7 +3,9 @@
 use laravel::db;
 use laravel::model::{self, create, update};
 use laravel::testing::prelude::*;
-use laravel_rust_audit::{Actor, AuditFilter, Subject, act_as, audit, audit_deleted, audit_read, audit_updated};
+use laravel_rust_audit::{
+    Actor, AuditFilter, SecretNames, Subject, act_as, audit, audit_deleted, audit_read, audit_updated,
+};
 use serde_json::Value;
 
 use crate::common::{self, MODULE_SWITCHED, User, written};
@@ -377,6 +379,42 @@ async fn secrets_are_masked_on_every_way_in(_app: Application) -> laravel::Resul
     let stored: Vec<db::Json<Value>> = db::table("audit_entries").pluck("changes").await?;
     let stored = serde_json::to_string(&stored.into_iter().map(|changes| changes.0).collect::<Vec<_>>())?;
     assert!(!stored.contains("secret") && !stored.contains("sk-"), "{stored}");
+
+    Ok(())
+}
+
+/// The application whose `iban` is a secret, and whose `password_reset` is a yes or no.
+fn create_with_own_secret_names() -> Application {
+    common::configure_with(|| {
+        common::provider().secret_names(SecretNames::default().also(["iban"]).except(["password_reset"]))
+    })
+    .create()
+}
+
+#[laravel::test(app = create_with_own_secret_names)]
+async fn the_application_names_its_own_secrets_and_what_only_looks_like_one(_app: Application) -> laravel::Result<()> {
+    audit(MODULE_SWITCHED)
+        .on(Subject::named("module", "crm"))
+        .changed("customer_iban", "DE01", "DE02")
+        .changed("password_reset", false, true)
+        .changed("password", "old-secret", "new-secret")
+        .with("payout", json!({ "iban": "DE03", "bank": "Sparkasse" }))
+        .await?;
+    let admin = User::admin().await?;
+
+    let switched = entry(&admin, "modules.switched").await?;
+    assert_eq!(
+        changes(&switched),
+        json!([
+            { "field": "customer_iban", "masked": true },
+            { "field": "password_reset", "old": false, "new": true },
+            { "field": "password", "masked": true },
+        ])
+    );
+    assert_eq!(
+        serde_json::to_value(&switched.context)?,
+        json!({ "payout": { "iban": "[removed]", "bank": "Sparkasse" } })
+    );
 
     Ok(())
 }

@@ -13,14 +13,21 @@ The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
    to `0.4` in the same step: the earlier releases of this package need laravel-rust 0.2.
 2. Nothing changes in how you use the package. Its migrations take the framework's renamed `Transaction`
    and run unchanged, under the names they had, so `laravel migrate` runs none of them again.
-- Which names hold a secret is the list all Laravel for Rust packages share now, and it holds more names: every name
-  that contains `signature`, `session`, `sessid`, `api_key` or `private_key`, with `-` and `.` read as `_`, such as
-  `session_count`, `last_session_at`, `signature_required`, `api_key_id` or `private_key_path`. A column of such a
-  name that you record with its values keeps the application from starting, with a message that names it. Record it
-  with `Audited::masked` instead, leave it out of `Audited::columns`, or rename it.
+3. Which names hold a secret is the list all Laravel for Rust packages share now, and it holds more names: every name
+   that contains `signature`, `session`, `sessid`, `api_key` or `private_key`, with `-` and `.` read as `_`, such as
+   `session_count`, `last_session_at`, `signature_required`, `api_key_id` or `private_key_path`. A column of such a
+   name that you record with its values keeps the application from starting, with a message that names it. Record it
+   with `Audited::masked` instead, leave it out of `Audited::columns`, or, if it holds no secret, name it in
+   `.secret_names(SecretNames::default().except(["session_count"]))`.
+4. A field you renamed only so the log would keep it, such as `reset_by_mail` for `password_reset`, can take its name
+   back with `except`.
 
 ### Added
 
+- `AuditServiceProvider::secret_names(SecretNames)`, with `SecretNames` re-exported from `laravel-rust-support`: the
+  application names parts of names that are secrets too (`also(["iban"])`) and names that only look like one
+  (`except(["password_reset"])`). They count for models, `changed`, `with` and values at any depth, and for the check
+  when the application starts, whichever order the provider names them in.
 - `audit_read(&model)` and the built-in action `Action::READ` (`read`): an entry that someone read a record, such as
   an export or a support view, naming who and which record, never what it holds. An application that translates the
   actions adds `audit.actions.read`.

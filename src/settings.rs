@@ -3,6 +3,8 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
+use laravel_rust_support::SecretNames;
+
 use crate::Action;
 
 /// The shortest time the log keeps an entry: a shorter one would amount to no log.
@@ -18,6 +20,7 @@ pub(crate) struct Settings {
     pub(crate) keeps_ip: bool,
     pub(crate) actions: BTreeSet<Action>,
     pub(crate) kinds: BTreeSet<&'static str>,
+    pub(crate) secret_names: SecretNames,
 }
 
 impl Default for Settings {
@@ -28,6 +31,7 @@ impl Default for Settings {
             keeps_ip: true,
             actions: Action::BUILT_IN.iter().copied().collect(),
             kinds: BTreeSet::new(),
+            secret_names: SecretNames::default(),
         }
     }
 }

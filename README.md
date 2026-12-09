@@ -193,6 +193,13 @@ audit(MODULE_SWITCHED)
 
 `on` also takes a model (`.on(&team)`). `changed` records a field's old and new value, `masked` only that it changed; a field whose name looks like a secret (`password`, `token`, `api_key`, `recovery_codes`, …) is masked by itself. `with` adds context. Inside the values of `changed` and `with`, at any depth, a field whose name looks like a secret keeps `[removed]` instead of its value. Writing an action nobody declared fails.
 
+Which names look like a secret is the list every Laravel for Rust package shares. Name your application's own with `.secret_names(..)` on the provider: parts of names that are secrets here too, and names that only look like one, such as `password_reset` for a yes or no:
+
+```rust,ignore
+AuditServiceProvider::<User>::new()
+    .secret_names(SecretNames::default().also(["iban"]).except(["password_reset"]))
+```
+
 A write by query fires no model event; read the rows and write them down with every column the model names:
 `audit_deleted(&user)` for a row deleted, `audit_updated(&before, &after)` for a row changed, with each column whose value
 differs. A masked column can't be compared: add it with `.masked("password")` when it changed.

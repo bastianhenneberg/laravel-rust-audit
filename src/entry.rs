@@ -3,6 +3,7 @@
 use laravel::db::Json;
 use laravel::model::{create, model};
 use laravel::time::Timestamp;
+use laravel_rust_support::SecretNames;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -228,12 +229,25 @@ pub struct FieldChange {
 }
 
 impl FieldChange {
+    /// The change as an entry keeps it: no values when its name holds a secret in this application, and otherwise its
+    /// values as [`stored::value`] keeps them.
+    fn kept(self, secret_names: &SecretNames) -> Self {
+        if self.masked || secret_names.is_secret(&self.field) {
+            return Self::of(&self.field, Recorded::Masked);
+        }
+        Self {
+            old: self.old.map(|value| stored::value(&value, secret_names)),
+            new: self.new.map(|value| stored::value(&value, secret_names)),
+            ..self
+        }
+    }
+
     pub(crate) fn of(field: &str, recorded: Recorded) -> Self {
         match recorded {
             Recorded::Set { old, new } => Self {
                 field: field.to_owned(),
-                old: old.map(|value| stored::value(&value)),
-                new: new.map(|value| stored::value(&value)),
+                old,
+                new,
                 masked: false,
             },
             Recorded::Masked => Self {
@@ -316,8 +330,13 @@ pub(crate) async fn write(
         actor_label: actor_label,
         token_id: token_id,
         token_name: token_name,
-        changes: Json(changes),
-        context: (!context.is_empty()).then(|| Json(stored::context(&context))),
+        changes: Json(
+            changes
+                .into_iter()
+                .map(|change| change.kept(&settings.secret_names))
+                .collect()
+        ),
+        context: (!context.is_empty()).then(|| Json(stored::context(&context, &settings.secret_names))),
         request_id: origin.request_id,
         ip: if settings.keeps_ip { origin.ip } else { None },
     })

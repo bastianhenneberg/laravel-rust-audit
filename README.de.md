@@ -193,6 +193,13 @@ audit(MODULE_SWITCHED)
 
 `on` nimmt auch ein Model (`.on(&team)`). `changed` hält den alten und neuen Wert eines Felds fest, `masked` nur, dass es sich geändert hat; ein Feld, dessen Name nach einem Geheimnis aussieht (`password`, `token`, `api_key`, `recovery_codes`, …), wird von selbst maskiert. `with` fügt Zusammenhang hinzu. In den Werten von `changed` und `with` behält, in jeder Tiefe, ein Feld mit einem solchen Namen `[removed]` statt seines Werts. Eine nicht angemeldete Aktion zu schreiben schlägt fehl.
 
+Welche Namen nach einem Geheimnis aussehen, ist die Liste, die alle Laravel-for-Rust-Pakete teilen. Die eigenen der Anwendung nennt `.secret_names(..)` am Provider: Teile von Namen, die hier auch Geheimnisse sind, und Namen, die nur so aussehen, etwa `password_reset` für ein Ja oder Nein:
+
+```rust,ignore
+AuditServiceProvider::<User>::new()
+    .secret_names(SecretNames::default().also(["iban"]).except(["password_reset"]))
+```
+
 Ein Schreiben per Abfrage löst kein Model-Ereignis aus; lies die Zeilen und schreibe sie mit jeder Spalte auf, die das
 Model nennt: `audit_deleted(&user)` für eine gelöschte Zeile, `audit_updated(&before, &after)` für eine geänderte, mit
 jeder Spalte, deren Wert sich unterscheidet. Eine maskierte Spalte lässt sich nicht vergleichen: Füge sie mit

@@ -66,6 +66,7 @@ pub use action::Action;
 pub use actor::{Actor, act_as};
 pub use auditable::{Auditable, Audited};
 pub use entry::{AuditEntry, FieldChange, Subject};
+pub use laravel_rust_support::SecretNames;
 pub use listing::{AuditFilter, PER_PAGE, find, list};
 pub use menu::{MenuItem, menu};
 pub use record::{NewEntry, PendingEntry, audit, audit_deleted, audit_read, audit_updated};
@@ -87,7 +88,7 @@ pub struct AuditServiceProvider<U> {
     settings: Settings,
     declared: Vec<Action>,
     watched: Vec<(&'static str, Watch)>,
-    open_secrets: Vec<String>,
+    with_values: Vec<(&'static str, &'static str)>,
     viewer: PhantomData<fn() -> U>,
 }
 
@@ -105,8 +106,8 @@ impl<U> AuditServiceProvider<U> {
     #[must_use]
     pub fn audit<M: Auditable>(mut self) -> Self {
         let kind = M::META.morph;
-        self.open_secrets
-            .extend(M::audited().open_secrets().map(|column| format!("{kind}.{column}")));
+        self.with_values
+            .extend(M::audited().with_values().map(|column| (kind, column)));
         self.settings.kinds.insert(M::META.morph);
         self.watched.push((M::META.morph, record::watch::<M>));
         self
@@ -136,6 +137,20 @@ impl<U> AuditServiceProvider<U> {
         self
     }
 
+    /// Which names hold a secret in this application, whose values the log never keeps: the list every Laravel for Rust
+    /// package shares, with parts of names of its own ([`also`](SecretNames::also)), or names that look like a secret
+    /// but aren't ([`except`](SecretNames::except)), such as `password_reset` for a yes or no.
+    ///
+    /// ```ignore
+    /// AuditServiceProvider::<User>::new()
+    ///     .secret_names(SecretNames::default().also(["iban"]).except(["password_reset"]))
+    /// ```
+    #[must_use]
+    pub fn secret_names(mut self, names: SecretNames) -> Self {
+        self.settings.secret_names = names;
+        self
+    }
+
     /// Keep no address of the request a change was made in; only its id.
     #[must_use]
     pub fn without_ip(mut self) -> Self {
@@ -150,7 +165,7 @@ impl<U> Default for AuditServiceProvider<U> {
             settings: Settings::default(),
             declared: Vec::new(),
             watched: Vec::new(),
-            open_secrets: Vec::new(),
+            with_values: Vec::new(),
             viewer: PhantomData,
         }
     }
@@ -201,9 +216,14 @@ impl<U: AuditViewer> AuditServiceProvider<U> {
         if let Some(fault) = entry::actor_kind_fault(U::META.morph) {
             return Some(format!("the audit log's user kind `{}` {fault}", U::META.morph));
         }
-        if let Some(column) = self.open_secrets.first() {
+        if let Some((kind, column)) = self
+            .with_values
+            .iter()
+            .find(|(_, column)| self.settings.secret_names.is_secret(column))
+        {
             return Some(format!(
-                "the audited column `{column}` looks like a secret; record it with `Audited::masked`"
+                "the audited column `{kind}.{column}` looks like a secret; record it with `Audited::masked`, or name it \
+                 in `secret_names` as no secret"
             ));
         }
         let kinds: Vec<&'static str> = self.watched.iter().map(|(kind, _)| *kind).collect();
