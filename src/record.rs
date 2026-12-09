@@ -57,6 +57,18 @@ pub fn audit_updated<M: Auditable>(before: &M, after: &M) -> PendingEntry {
     PendingEntry::of(Action::UPDATED, after, M::audited().compared(before, after))
 }
 
+/// Starts an entry that `model` was read.
+///
+/// For reading the application wants on record, such as an export or a support view of someone's account. It names
+/// who read it and the record, never what it holds; say why with [`with`](PendingEntry::with).
+///
+/// ```ignore
+/// laravel_rust_audit::audit_read(&customer).with("reason", "export").await?;
+/// ```
+pub fn audit_read<M: Auditable>(model: &M) -> PendingEntry {
+    PendingEntry::of(Action::READ, model, Vec::new())
+}
+
 /// An entry that still needs its record: call [`on`](NewEntry::on).
 #[derive(Debug)]
 #[must_use = "an entry is written only when it is awaited"]

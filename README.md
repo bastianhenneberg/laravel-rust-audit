@@ -211,6 +211,13 @@ for after in &confirmed {
 }
 ```
 
+Reading a record the application wants on record, such as an export or a support view of someone's account, is an
+entry of the built-in action `read`: it names who read which record, never what it holds.
+
+```rust,ignore
+laravel_rust_audit::audit_read(&customer).with("reason", "export").await?;
+```
+
 ### What other packages change
 
 A package that keeps its own tables, such as roles or API tokens, tells its changes as events: laravel-rust-permissions
@@ -330,6 +337,12 @@ Each tool asks `may_read_audit` before it reads its arguments and answers "not f
 ## Updating
 
 After `cargo update`, run `laravel audit:ui` with `ui`, so the pages in `resources/js` match the new version; `assert_ui_current` fails until you do.
+
+### From 0.3 to 0.4
+
+Upgrade the application to laravel-rust 0.3 first, as its `docs/upgrade.md` describes, and raise this dependency to
+`0.4` in the same step. The log has a built-in action more, `read`: an application that translates the actions
+adds `audit.actions.read` to each language.
 
 ## Limitations
 

@@ -14,6 +14,12 @@ The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
 2. Nothing changes in how you use the package. Its migrations take the framework's renamed `Transaction`
    and run unchanged, under the names they had, so `laravel migrate` runs none of them again.
 
+### Added
+
+- `audit_read(&model)` and the built-in action `Action::READ` (`read`): an entry that someone read a record, such as
+  an export or a support view, naming who and which record, never what it holds. An application that translates the
+  actions adds `audit.actions.read`.
+
 ### Changed
 
 - Requires laravel-rust 0.3; with the `mcp` feature, laravel-rust-mcp-access 0.5.

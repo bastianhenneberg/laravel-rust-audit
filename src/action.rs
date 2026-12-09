@@ -26,11 +26,20 @@ impl Action {
     pub const UPDATED: Action = Action::new("updated");
     /// A model was deleted.
     pub const DELETED: Action = Action::new("deleted");
+    /// Someone read a record whose reading the application wants on record, such as an export or a support view:
+    /// written only by [`audit_read`](crate::audit_read).
+    pub const READ: Action = Action::new("read");
     /// The audit log was switched on or off: the first entry after the gap, or the last before it.
     pub const SWITCHED: Action = Action::new("audit.switched");
 
     /// The actions the log writes itself.
-    pub const BUILT_IN: &'static [Action] = &[Action::CREATED, Action::UPDATED, Action::DELETED, Action::SWITCHED];
+    pub const BUILT_IN: &'static [Action] = &[
+        Action::CREATED,
+        Action::UPDATED,
+        Action::DELETED,
+        Action::READ,
+        Action::SWITCHED,
+    ];
 
     /// The longest name an entry stores.
     pub const LONGEST_NAME: usize = 64;

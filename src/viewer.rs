@@ -91,6 +91,7 @@ impl AuditTerm<'_> {
             AuditTerm::Action("created") => "Created".to_owned(),
             AuditTerm::Action("updated") => "Updated".to_owned(),
             AuditTerm::Action("deleted") => "Deleted".to_owned(),
+            AuditTerm::Action("read") => "Read".to_owned(),
             AuditTerm::Action("audit.switched") => "Audit log switched".to_owned(),
             AuditTerm::Tool("audit_entries_list") => {
                 "The audit log: who changed what on which record and when, newest \

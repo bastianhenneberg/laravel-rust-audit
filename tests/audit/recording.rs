@@ -3,7 +3,7 @@
 use laravel::db;
 use laravel::model::{self, create, update};
 use laravel::testing::prelude::*;
-use laravel_rust_audit::{Actor, AuditFilter, Subject, act_as, audit, audit_deleted, audit_updated};
+use laravel_rust_audit::{Actor, AuditFilter, Subject, act_as, audit, audit_deleted, audit_read, audit_updated};
 use serde_json::Value;
 
 use crate::common::{self, MODULE_SWITCHED, User, written};
@@ -497,6 +497,24 @@ async fn the_table_refuses_an_actor_that_doesnt_fit_its_type(_app: Application) 
     ] {
         db::table("audit_entries").insert(kept).await?;
     }
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_read_names_who_read_which_record_and_why_never_what_it_holds(_app: Application) -> laravel::Result<()> {
+    let admin = User::admin().await?;
+    let bob = User::member().await?;
+    act_as(&Actor::account("user", admin.id, "Admin"));
+
+    audit_read(&bob).with("reason", "export").await?;
+
+    let read = entry(&admin, "read").await?;
+    assert_eq!(read.subject.reference(), format!("user:{}", bob.id));
+    assert_eq!(read.subject.label, bob.name);
+    assert_eq!(serde_json::to_value(&read.actor)?["id"], json!(admin.id));
+    assert_eq!(changes(&read), json!([]));
+    assert_eq!(serde_json::to_value(&read.context)?, json!({ "reason": "export" }));
 
     Ok(())
 }
