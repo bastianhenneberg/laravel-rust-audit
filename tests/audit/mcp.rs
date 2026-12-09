@@ -93,6 +93,29 @@ async fn invalid_arguments_are_named_by_their_field(app: Application) -> laravel
 }
 
 #[laravel::test(app = create_mcp)]
+async fn a_filter_with_a_control_character_is_left_out(app: Application) -> laravel::Result<()> {
+    let ada = User::admin().await?;
+    let token = token(&ada).await?;
+
+    for (field, value) in [
+        ("action", "crea\u{0}ted"),
+        ("subject", "user:1\u{0}x"),
+        ("actor", "us\u{0}er:1"),
+    ] {
+        let listed = call(&app, &token, "audit_entries_list", json!({ field: value })).await;
+        assert_eq!(listed["isError"], json!(false), "{field}: {listed}");
+        assert_eq!(
+            listed["structuredContent"]["entries"].as_array().map(Vec::len),
+            Some(1),
+            "{field}"
+        );
+        assert_eq!(listed["structuredContent"]["query"][field], Value::Null, "{field}");
+    }
+
+    Ok(())
+}
+
+#[laravel::test(app = create_mcp)]
 async fn the_tools_answer_as_the_pages_do(app: Application) -> laravel::Result<()> {
     let mut ada = User::admin().await?;
     update!(ada { name: "Ada Lovelace" }).await?;

@@ -80,6 +80,32 @@ async fn the_entries_are_answered_as_json_newest_first(app: Application) -> lara
     Ok(())
 }
 
+// No action, kind or key holds a control character, and the database refuses a NUL: such a filter is left out as one
+// that doesn't parse, rather than ending in an error.
+#[laravel::test(app = common::create)]
+async fn a_filter_with_a_control_character_is_left_out(app: Application) -> laravel::Result<()> {
+    let ada = User::admin().await?;
+
+    for filter in [
+        "action=crea%00ted",
+        "action=crea%07ted",
+        "subject=us%00er:1",
+        "subject=user:1%00x",
+        "actor=us%00er:1",
+        "actor=con%00sole",
+    ] {
+        let response = app
+            .get(format!("/admin/audit?{filter}"))
+            .acting_as(&ada)
+            .header("accept", "application/json")
+            .await;
+        response.assert_ok();
+        assert_eq!(response.json()["data"].as_array().map(Vec::len), Some(1), "{filter}");
+    }
+
+    Ok(())
+}
+
 #[laravel::test(app = common::create)]
 async fn the_entries_page_with_a_cursor(app: Application) -> laravel::Result<()> {
     let ada = User::admin().await?;

@@ -13,8 +13,10 @@ use crate::viewer::{AuditViewer, allowed};
 /// How many entries a page lists.
 pub const PER_PAGE: u64 = 50;
 
-/// What the log is narrowed to, as the URL's query asks. A value that doesn't parse is left out, as if it weren't
-/// asked for.
+/// What the log is narrowed to, as the URL's query asks.
+///
+/// A value that doesn't parse is left out, as if it weren't asked for, and so is one with a control character, which
+/// no action, kind or key holds and the database refuses.
 #[laravel::query]
 #[derive(Debug, Default)]
 pub struct AuditFilter {
@@ -46,7 +48,7 @@ pub(crate) enum ActorFilter {
 
 impl AuditFilter {
     pub(crate) fn actor(&self) -> Option<ActorFilter> {
-        let actor = self.actor.as_deref()?;
+        let actor = asked(self.actor.as_deref())?;
         if let Some(nobody) = NO_ACCOUNT.iter().find(|nobody| **nobody == actor) {
             return Some(ActorFilter::Nobody(nobody));
         }
@@ -57,9 +59,12 @@ impl AuditFilter {
         })
     }
 
+    fn action(&self) -> Option<&str> {
+        asked(self.action.as_deref())
+    }
+
     pub(crate) fn subject(&self) -> Option<(&str, &str)> {
-        self.subject
-            .as_deref()?
+        asked(self.subject.as_deref())?
             .split_once(':')
             .filter(|(kind, key)| !kind.is_empty() && !key.is_empty())
     }
@@ -70,7 +75,7 @@ impl AuditFilter {
         Understood {
             actor: self.actor().map(|_| self.actor.clone().unwrap_or_default()),
             subject: self.subject().map(|_| self.subject.clone().unwrap_or_default()),
-            action: self.action.clone(),
+            action: self.action().map(str::to_owned),
             from: self.from,
             to: self.to,
         }
@@ -88,8 +93,8 @@ impl AuditFilter {
         if let Some((kind, key)) = self.subject() {
             conditions.push(AuditRecord::subject_type.eq(kind.to_owned()) & AuditRecord::subject_id.eq(key.to_owned()));
         }
-        if let Some(action) = &self.action {
-            conditions.push(AuditRecord::action.eq(action.clone()));
+        if let Some(action) = self.action() {
+            conditions.push(AuditRecord::action.eq(action));
         }
         // A day beyond the last moment a timestamp holds: nothing happened from then on, and everything up to then...
         if let Some(from) = self.from {
@@ -104,6 +109,11 @@ impl AuditFilter {
 
         db::all(conditions)
     }
+}
+
+/// `text`, unless it holds a control character.
+fn asked(text: Option<&str>) -> Option<&str> {
+    text.filter(|text| !text.chars().any(char::is_control))
 }
 
 /// The filter as the page shows it.
