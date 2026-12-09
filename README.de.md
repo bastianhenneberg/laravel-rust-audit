@@ -219,6 +219,13 @@ for after in &confirmed {
 }
 ```
 
+Das Lesen eines Datensatzes, das die Anwendung festhalten will, etwa ein Export oder ein Support-Blick in ein fremdes
+Konto, ist ein Eintrag der eingebauten Aktion `read`: Er nennt, wer welchen Datensatz gelesen hat, nie, was darin steht.
+
+```rust,ignore
+laravel_rust_audit::audit_read(&customer).with("reason", "export").await?;
+```
+
 ### Was andere Pakete ändern
 
 Ein Paket mit eigenen Tabellen, etwa für Rollen oder API-Tokens, meldet seine Änderungen als Ereignisse:
@@ -339,6 +346,12 @@ Jedes Werkzeug fragt `may_read_audit`, bevor es seine Argumente liest, und antwo
 ## Aktualisieren
 
 Nach `cargo update` mit `ui` `laravel audit:ui` ausführen, damit die Seiten in `resources/js` zur neuen Version passen; `assert_ui_current` schlägt fehl, bis das geschehen ist.
+
+### Von 0.3 auf 0.4
+
+Zuerst die Anwendung auf laravel-rust 0.3 heben, wie dessen `docs/upgrade.md` es beschreibt, und diese Abhängigkeit im
+selben Schritt auf `0.4`. Das Protokoll hat eine eingebaute Aktion mehr, `read`: Eine Anwendung, die die Aktionen
+übersetzt, ergänzt `audit.actions.read` in jeder Sprache.
 
 ## Grenzen
 

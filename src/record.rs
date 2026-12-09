@@ -89,13 +89,28 @@ impl NewEntry {
 }
 
 /// An entry being put together; awaiting it writes it.
-#[derive(Debug)]
 #[must_use = "an entry is written only when it is awaited"]
 pub struct PendingEntry {
     action: Action,
     subject: Subject,
     changes: Vec<FieldChange>,
     context: Map<String, Value>,
+}
+
+/// Names the fields and the context's keys, never a value: they are masked only when the entry is written, and a
+/// secret's value would otherwise show in a log line or a test failure.
+impl std::fmt::Debug for PendingEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PendingEntry")
+            .field("action", &self.action)
+            .field("subject", &self.subject)
+            .field(
+                "changed",
+                &self.changes.iter().map(|change| &change.field).collect::<Vec<_>>(),
+            )
+            .field("context", &self.context.keys().collect::<Vec<_>>())
+            .finish()
+    }
 }
 
 impl PendingEntry {
