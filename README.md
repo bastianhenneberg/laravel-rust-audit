@@ -162,7 +162,7 @@ routing.web(|route| {
 
 Under the prefix you choose come `/audit` (the entries, newest first, 50 to a page) and `/audit/{audit_entry}` (one entry). They sign guests in through the framework's `Authenticate`, and answer `404` to anyone `may_read_audit` refuses. A client that asks for JSON gets JSON, with or without `ui`.
 
-The list narrows down by query: `subject=user:5` (one record), `actor=user:5`, or `guest`, `console`, `schedule` or `system` as `actor` (who acted), `action=updated`, and `from` and `to` (days, `to` included). What doesn't parse is left out, and shown as such. It pages with a cursor, `next_page_url` and `previous_page_url`, so a page stays as fast on the millionth entry as on the first.
+The list narrows down by query: `subject=user:5` (one record), `actor=user:5`, or `guest`, `console`, `schedule` or `system` as `actor` (who acted), `action=updated`, `batch` (the entries of one change of many records, by its id), and `from` and `to` (days, `to` included). What doesn't parse is left out, and shown as such. It pages with a cursor, `next_page_url` and `previous_page_url`, so a page stays as fast on the millionth entry as on the first.
 
 ## 6. The switch
 
@@ -200,22 +200,42 @@ AuditServiceProvider::<User>::new()
     .secret_names(SecretNames::default().also(["iban"]).except(["password_reset"]))
 ```
 
-A write by query fires no model event; read the rows and write them down with every column the model names:
-`audit_deleted(&user)` for a row deleted, `audit_updated(&before, &after)` for a row changed, with each column whose value
-differs. A masked column can't be compared: add it with `.masked("password")` when it changed.
+A write by query fires no model event, so the log doesn't see it by itself. Run it through the log instead:
+`delete_many` and `update_many` take the model's query, lock the rows it matches in the order of their keys, change
+exactly those, and write an entry for each record, all in one transaction. Each entry keeps every column the model
+names, as for a single record, and the query's condition as SQL with placeholders under `condition`, never the values
+bound to it. All entries of one such change share a batch (`batch.id`, `batch.records`), which the pages, the tools and
+`audit:list --batch` narrow down to. A query that matches nothing writes no entry, and however many records it matches,
+it takes a few statements for each 500 of them, not one for each.
 
 ```rust,ignore
-use laravel_rust_audit::audit_updated;
+use laravel_rust_audit::{delete_many, update_many};
 
-let now = laravel::now();
-let confirmed = db::query!(
-    "UPDATE users SET email_verified_at = {now} WHERE id = {before.id} AND email_verified_at IS NULL RETURNING *"
-)
-.select_as::<User>()
+let deleted = delete_many(User::query().filter(User::is_active.eq(false)))
+    .with("reason", "inactive for two years")
+    .await?;
+
+let archived = update_many(Post::query().filter(Post::published_at.is_null()), |drafts| {
+    update!(drafts { archived: true })
+})
 .await?;
-for after in &confirmed {
-    audit_updated(&before, after).await?;
-}
+```
+
+`update_many` gives its closure a query for up to 500 of the locked records at a time and writes an entry for each
+record whose recorded columns changed. A masked column can't be compared: name it with `.masked(User::password)` when
+the update sets it.
+
+For SQL the log runs no part of, read the rows it returns and write them down: `audit_deleted_many(&rows)` for rows
+deleted, as one batch in one statement for each 500; `audit_deleted(&user)` and `audit_updated(&before, &after)` for a
+single row, with each column whose value differs.
+
+```rust,ignore
+use laravel_rust_audit::audit_deleted_many;
+
+let gone = db::query!("DELETE FROM users WHERE is_active = false RETURNING *")
+    .select_as::<User>()
+    .await?;
+audit_deleted_many(&gone).with("reason", "cleanup").await?;
 ```
 
 Reading a record the application wants on record, such as an export or a support view of someone's account, is an
@@ -345,6 +365,14 @@ Each tool asks `may_read_audit` before it reads its arguments and answers "not f
 
 After `cargo update`, run `laravel audit:ui` with `ui`, so the pages in `resources/js` match the new version; `assert_ui_current` fails until you do.
 
+### From 0.4 to 0.5
+
+Run `laravel migrate`: two migrations add the batch columns to `audit_entries` and their index. The index is built
+outside a transaction, so that PostgreSQL keeps taking entries meanwhile; should that build fail, drop the index
+`audit_entries_batch_id_id_index` before you migrate again. `AuditFilter` has a field more, `batch`: build one with
+`..AuditFilter::default()`. Run `laravel audit:ui` with `ui`. An application that translates the context's names adds
+`audit.context.condition` to each language.
+
 ### From 0.3 to 0.4
 
 Upgrade the application to laravel-rust 0.3 first, as its `docs/upgrade.md` describes, and raise this dependency to
@@ -353,7 +381,8 @@ adds `audit.actions.read` to each language.
 
 ## Limitations
 
-- **Writes without model events aren't recorded.** A bulk `update!` on a query, `insert`, `upsert`, a write inside `model::without_events` or with `.quietly()` fires no event, so the log sees nothing. Write those yourself with `audit`, `audit_updated` or `audit_deleted`.
+- **Writes without model events aren't recorded by themselves.** A bulk `update!` or `delete` on a query, `insert`, `upsert`, a write inside `model::without_events` or with `.quietly()` fires no event, so the log sees nothing. Run changes by query through `delete_many` and `update_many`, and write the others yourself with `audit`, `audit_updated`, `audit_deleted` or `audit_deleted_many`.
+- **Locks, not predicates.** `delete_many` and `update_many` lock the rows a query matches; a row inserted meanwhile that would match isn't changed. SQLite has no row locks: there a transaction whose rows another connection changed fails when it writes.
 - **Only a transaction makes it atomic.** Inside `db::transaction` an entry is kept or rolled back with its change. Outside one the framework stores the change before the entry is written; should writing the entry fail, the change stays without it, and the caller still gets the error. Wrap writes that must be on record in a transaction.
 - **Only what happened.** Refused attempts are not written; the framework's and your logs have those.
 - **Signing in and acting in one request.** The account is noted when the request starts, so what a request does right after signing someone in counts as a guest's.

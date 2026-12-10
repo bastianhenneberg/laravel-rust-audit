@@ -3,6 +3,37 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.5.0 – 2026-12-10
+
+Changes of many records by a query are on record: an entry for each record, as one batch, with the query's condition.
+
+### Upgrading
+
+1. Run `laravel migrate`. One migration adds `batch_id` and `batch_size` to `audit_entries`; the other builds their
+   index outside a transaction, so that PostgreSQL keeps taking entries meanwhile. Should that build fail, drop the
+   index `audit_entries_batch_id_id_index` before you migrate again.
+2. `AuditFilter` has a field more, `batch`. A filter written out field by field ends in `..AuditFilter::default()`.
+3. With `ui`, run `laravel audit:ui`: the pages show and filter a batch.
+4. An application that translates the names of an entry's context adds `audit.context.condition`.
+5. A delete or update by query that you wrote down with `audit_deleted` or `audit_updated` in a loop can run through
+   `delete_many` or `update_many`; rows that SQL returns, through `audit_deleted_many`.
+
+### Added
+
+- `delete_many(query)` and `update_many(query, |rows| update!(rows { .. }))`: inside one transaction they lock the
+  rows the query matches in the order of their keys, change exactly those, and write an entry for each record, 500 to
+  a statement. Each entry keeps the query's condition as SQL with placeholders under `condition`, never the values
+  bound to it. A query that matches nothing writes nothing. `.with(name, value)` adds to the context, and
+  `UpdateMany::masked(column)` records a masked column the update sets.
+- `audit_deleted_many(&rows)`: the entries for rows that SQL deleted and returned, as one batch, one statement for each
+  500 instead of one for each row.
+- `Batch` and `AuditEntry::batch`: the id and the number of records of the change an entry is part of. The pages, the
+  MCP tool `audit_entries_list` and `audit:list --batch` narrow down to one.
+
+### Changed
+
+- `AuditFilter` has the field `batch`.
+
 ## 0.4.0 – 2026-12-09
 
 The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.

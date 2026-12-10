@@ -29,13 +29,15 @@ export default function Index({ entries, pages, query, actions, index }: IndexPr
         setLayoutProps({ breadcrumbs: [{ title, href: url }] });
     }, [title, url]);
 
-    // The record and the account are chosen from an entry, not typed in: they show as filters to take away again.
+    // The record, the account and the change of many records are chosen from an entry, not typed in: they show as
+    // filters to take away again.
     const chosen = [
         query.subject && {
             name: 'subject',
             label: t('audit.filters.subject', { subject: subjectOf(entries, query.subject) }),
         },
         query.actor && { name: 'actor', label: t('audit.filters.actor', { actor: actorOf(entries, query.actor) }) },
+        query.batch && { name: 'batch', label: t('audit.filters.batch') },
     ].filter((filter) => !!filter);
 
     return (

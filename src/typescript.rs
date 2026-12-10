@@ -2,9 +2,9 @@
 
 use ts_rs::{Config, TS};
 
-use crate::Actor;
 use crate::listing::Understood;
 use crate::shown::{Choice, ShownChange, ShownEntry, ShownSubject};
+use crate::{Actor, Batch};
 
 /// The declarations, in the order `types.ts` gives them.
 fn declarations() -> Vec<String> {
@@ -14,6 +14,7 @@ fn declarations() -> Vec<String> {
         Actor::decl(&config),
         ShownChange::decl(&config),
         ShownSubject::decl(&config),
+        Batch::decl(&config),
         ShownEntry::decl(&config),
         Understood::decl(&config),
         Choice::decl(&config),

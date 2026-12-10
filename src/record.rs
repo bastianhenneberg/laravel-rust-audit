@@ -15,7 +15,8 @@ use crate::entry::{self, FieldChange, Subject};
 /// Starts an entry for `action`, which happened [`on`](NewEntry::on) a record.
 ///
 /// For what the log doesn't see by itself: a switch or setting the application keeps outside its models, or a write
-/// that skips model events, such as `update!` on a query. The entry names whoever acts in the request, command or job.
+/// that skips model events. A change by query goes through [`delete_many`](crate::delete_many) or
+/// [`update_many`](crate::update_many) instead. The entry names whoever acts in the request, command or job.
 ///
 /// ```ignore
 /// use laravel_rust_audit::{Action, Subject, audit};
@@ -32,12 +33,14 @@ pub fn audit(action: Action) -> NewEntry {
     NewEntry { action }
 }
 
-/// Starts an entry that `model` was deleted, with every column the log records of it as it was: for a delete that
-/// fires no model event, such as one on a query. Read the rows before deleting them.
+/// Starts an entry that `model` was deleted, with every column the log records of it as it was.
+///
+/// For a delete that fires no model event and that the log runs no part of. A delete by query goes through
+/// [`delete_many`](crate::delete_many); many rows that SQL returns, through
+/// [`audit_deleted_many`](crate::audit_deleted_many).
 ///
 /// ```ignore
-/// let gone = User::query().filter(User::is_active.eq(false)).get().await?;
-/// User::query().filter(User::is_active.eq(false)).delete().await?;
+/// let gone = db::query!("DELETE FROM users WHERE id = {id} RETURNING *").select_as::<User>().await?;
 /// for user in &gone {
 ///     laravel_rust_audit::audit_deleted(user).await?;
 /// }
@@ -48,8 +51,9 @@ pub fn audit_deleted<M: Auditable>(model: &M) -> PendingEntry {
 
 /// Starts an entry that `before` changed to `after`, with each column the log records whose value differs.
 ///
-/// For an update that fires no model event, such as `update!` on a query that returns the rows. A masked column can't
-/// be compared and is left out; name it with [`masked`](PendingEntry::masked) when it changed.
+/// For an update that fires no model event and that the log runs no part of, such as SQL that returns the rows; an
+/// update by query goes through [`update_many`](crate::update_many). A masked column can't be compared and is left
+/// out; name it with [`masked`](PendingEntry::masked) when it changed.
 ///
 /// Awaiting an entry without any changed column writes it all the same; ask [`has_changes`](PendingEntry::has_changes)
 /// first where nothing may have changed.

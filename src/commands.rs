@@ -24,6 +24,9 @@ pub async fn list(
     /// Only this action, such as `updated`.
     #[arg(long)]
     action: Option<String>,
+    /// Only the entries of one change of many records, by its batch id.
+    #[arg(long)]
+    batch: Option<String>,
     /// How many to show.
     #[arg(long, default_value_t = 25)]
     limit: u64,
@@ -33,6 +36,7 @@ pub async fn list(
         actor,
         subject,
         action,
+        batch,
         ..crate::AuditFilter::default()
     };
     let entries: Vec<AuditEntry> = crate::listing::newest(&filter, limit)

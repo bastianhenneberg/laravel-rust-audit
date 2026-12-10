@@ -1,7 +1,7 @@
 //! An entry of the log: the row it is stored in, and the shape it is read in.
 
 use laravel::db::Json;
-use laravel::model::{create, model};
+use laravel::model::{create, model, row};
 use laravel::time::Timestamp;
 use laravel_rust_support::SecretNames;
 use serde::Serialize;
@@ -31,6 +31,8 @@ pub(crate) struct AuditRecord {
     pub(crate) context: Option<Json<Map<String, Value>>>,
     pub(crate) request_id: Option<String>,
     pub(crate) ip: Option<String>,
+    pub(crate) batch_id: Option<String>,
+    pub(crate) batch_size: Option<i64>,
 }
 
 /// One entry of the log, as it is read.
@@ -58,6 +60,31 @@ pub struct AuditEntry {
     pub request_id: Option<String>,
     /// The address the request came from, unless the application keeps none.
     pub ip: Option<String>,
+    /// The change of many records it is part of, such as a [`delete_many`](crate::delete_many); none for a change of
+    /// one record.
+    pub batch: Option<Batch>,
+}
+
+/// A change of many records at once: every entry it wrote has the same id.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "AuditBatch"))]
+#[non_exhaustive]
+pub struct Batch {
+    /// Its id, a UUID, as the `batch` filter takes it.
+    pub id: String,
+    /// How many records it changed, with an entry each.
+    #[cfg_attr(feature = "typescript", ts(type = "number"))]
+    pub records: u64,
+}
+
+impl Batch {
+    /// A new change of `records` records.
+    pub(crate) fn of(records: usize) -> Self {
+        Self {
+            id: laravel::str::uuid().to_string(),
+            records: u64::try_from(records).unwrap_or(u64::MAX),
+        }
+    }
 }
 
 impl From<AuditRecord> for AuditEntry {
@@ -98,6 +125,13 @@ impl From<AuditRecord> for AuditEntry {
             context: record.context.map_or_else(Map::new, |context| context.0),
             request_id: record.request_id,
             ip: record.ip,
+            batch: record.batch_id.map(|id| Batch {
+                id,
+                records: record
+                    .batch_size
+                    .and_then(|size| u64::try_from(size).ok())
+                    .unwrap_or_default(),
+            }),
         }
     }
 }
@@ -267,81 +301,171 @@ pub(crate) async fn write(
     changes: Vec<FieldChange>,
     context: Map<String, Value>,
 ) -> laravel::Result<()> {
-    let settings = laravel::resolve::<Settings>().await?;
-    if !settings.knows(action) {
-        return Err(laravel::abort_with(
-            500,
-            format!("the audit action `{action}` isn't declared; add it to `AuditServiceProvider::actions`"),
-        ));
-    }
-    if let Some(fault) = subject.fault() {
-        return Err(laravel::abort_with(500, fault));
-    }
-
-    if !crate::is_active().await? {
+    let Some(written) = Written::now(action, [&subject]).await? else {
         return Ok(());
-    }
-
-    let actor = actor::current();
-    if let Actor::Account { kind, .. } | Actor::Token { kind, .. } = &actor
-        && let Some(fault) = actor_kind_fault(kind)
-    {
-        return Err(laravel::abort_with(
-            500,
-            format!("the audit actor kind `{kind}` {fault}"),
-        ));
-    }
-    let origin = Origin::current();
-    let (actor_type, actor_id, actor_label, token_id, token_name) = match actor {
-        Actor::Account { kind, id, name } => (kind, Some(id), Some(stored::label(&name)), None, None),
-        Actor::Token {
-            kind,
-            id,
-            name,
-            token_id,
-            token_name,
-        } => (
-            kind,
-            Some(id),
-            Some(stored::label(&name)),
-            Some(token_id),
-            Some(stored::label(&token_name)),
-        ),
-        Actor::Guest => (GUEST.to_owned(), None, None, None, None),
-        Actor::Console { command } => (
-            CONSOLE.to_owned(),
-            None,
-            command.map(|command| stored::label(&command)),
-            None,
-            None,
-        ),
-        Actor::Schedule { task } => (SCHEDULE.to_owned(), None, Some(stored::label(&task)), None, None),
-        Actor::System => (SYSTEM.to_owned(), None, None, None, None),
     };
+    let changes = written.kept(changes);
+    let context = written.context(&context);
 
     create!(AuditRecord {
-        occurred_at: laravel::now().timestamp(),
+        occurred_at: written.occurred_at,
         action: action.name().to_owned(),
         subject_type: subject.kind,
         subject_id: subject.key,
         subject_label: stored::label(&subject.label),
-        actor_type: actor_type,
-        actor_id: actor_id,
-        actor_label: actor_label,
-        token_id: token_id,
-        token_name: token_name,
-        changes: Json(
-            changes
-                .into_iter()
-                .map(|change| change.kept(&settings.secret_names))
-                .collect()
-        ),
-        context: (!context.is_empty()).then(|| Json(stored::context(&context, &settings.secret_names))),
-        request_id: origin.request_id,
-        ip: if settings.keeps_ip { origin.ip } else { None },
+        actor_type: written.actor_type,
+        actor_id: written.actor_id,
+        actor_label: written.actor_label,
+        token_id: written.token_id,
+        token_name: written.token_name,
+        changes: changes,
+        context: context,
+        request_id: written.request_id,
+        ip: written.ip,
     })
     .quietly()
     .await?;
 
     Ok(())
+}
+
+/// One record's part of a [`Batch`]: which record, and its changes.
+pub(crate) type BatchEntry = (Subject, Vec<FieldChange>);
+
+/// Writes an entry for `action` on each record of `entries` with one statement, all with the same `context` and as
+/// part of `batch`; nothing while the log is switched off.
+pub(crate) async fn write_batch(
+    action: Action,
+    entries: Vec<BatchEntry>,
+    context: &Map<String, Value>,
+    batch: &Batch,
+) -> laravel::Result<()> {
+    let Some(written) = Written::now(action, entries.iter().map(|(subject, _)| subject)).await? else {
+        return Ok(());
+    };
+    let batch_size = i64::try_from(batch.records).unwrap_or(i64::MAX);
+    let context = written.context(context);
+
+    let rows = entries.into_iter().map(|(subject, changes)| {
+        row!(AuditRecord {
+            occurred_at: written.occurred_at,
+            action: action.name().to_owned(),
+            subject_type: subject.kind,
+            subject_id: subject.key,
+            subject_label: stored::label(&subject.label),
+            actor_type: written.actor_type.clone(),
+            actor_id: written.actor_id,
+            actor_label: written.actor_label.clone(),
+            token_id: written.token_id,
+            token_name: written.token_name.clone(),
+            changes: written.kept(changes),
+            context: context.clone(),
+            request_id: written.request_id.clone(),
+            ip: written.ip.clone(),
+            batch_id: Some(batch.id.clone()),
+            batch_size: Some(batch_size),
+        })
+    });
+    AuditRecord::insert(rows).await?;
+
+    Ok(())
+}
+
+/// What every entry written now shares: when, who, and from where.
+struct Written {
+    secret_names: SecretNames,
+    occurred_at: Timestamp,
+    actor_type: String,
+    actor_id: Option<i64>,
+    actor_label: Option<String>,
+    token_id: Option<i64>,
+    token_name: Option<String>,
+    request_id: Option<String>,
+    ip: Option<String>,
+}
+
+impl Written {
+    /// Who writes `action` on `subjects` now; none while the log is switched off. Fails for an action nobody
+    /// declared, a subject or an actor whose kind can't be stored.
+    async fn now<'a>(action: Action, subjects: impl IntoIterator<Item = &'a Subject>) -> laravel::Result<Option<Self>> {
+        let settings = laravel::resolve::<Settings>().await?;
+        if !settings.knows(action) {
+            return Err(laravel::abort_with(
+                500,
+                format!("the audit action `{action}` isn't declared; add it to `AuditServiceProvider::actions`"),
+            ));
+        }
+        if let Some(fault) = subjects.into_iter().find_map(Subject::fault) {
+            return Err(laravel::abort_with(500, fault));
+        }
+
+        if !crate::is_active().await? {
+            return Ok(None);
+        }
+
+        let actor = actor::current();
+        if let Actor::Account { kind, .. } | Actor::Token { kind, .. } = &actor
+            && let Some(fault) = actor_kind_fault(kind)
+        {
+            return Err(laravel::abort_with(
+                500,
+                format!("the audit actor kind `{kind}` {fault}"),
+            ));
+        }
+        let origin = Origin::current();
+        let (actor_type, actor_id, actor_label, token_id, token_name) = match actor {
+            Actor::Account { kind, id, name } => (kind, Some(id), Some(stored::label(&name)), None, None),
+            Actor::Token {
+                kind,
+                id,
+                name,
+                token_id,
+                token_name,
+            } => (
+                kind,
+                Some(id),
+                Some(stored::label(&name)),
+                Some(token_id),
+                Some(stored::label(&token_name)),
+            ),
+            Actor::Guest => (GUEST.to_owned(), None, None, None, None),
+            Actor::Console { command } => (
+                CONSOLE.to_owned(),
+                None,
+                command.map(|command| stored::label(&command)),
+                None,
+                None,
+            ),
+            Actor::Schedule { task } => (SCHEDULE.to_owned(), None, Some(stored::label(&task)), None, None),
+            Actor::System => (SYSTEM.to_owned(), None, None, None, None),
+        };
+        let ip = if settings.keeps_ip { origin.ip } else { None };
+
+        Ok(Some(Self {
+            secret_names: settings.secret_names.clone(),
+            occurred_at: laravel::now().timestamp(),
+            actor_type,
+            actor_id,
+            actor_label,
+            token_id,
+            token_name,
+            request_id: origin.request_id,
+            ip,
+        }))
+    }
+
+    /// `changes` as an entry keeps them.
+    fn kept(&self, changes: Vec<FieldChange>) -> Json<Vec<FieldChange>> {
+        Json(
+            changes
+                .into_iter()
+                .map(|change| change.kept(&self.secret_names))
+                .collect(),
+        )
+    }
+
+    /// `context` as an entry keeps it; none when it says nothing.
+    fn context(&self, context: &Map<String, Value>) -> Option<Json<Map<String, Value>>> {
+        (!context.is_empty()).then(|| Json(stored::context(context, &self.secret_names)))
+    }
 }

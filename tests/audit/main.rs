@@ -3,6 +3,7 @@
 mod boot;
 mod commands;
 mod common;
+mod many;
 #[cfg(feature = "mcp")]
 mod mcp;
 mod pages;

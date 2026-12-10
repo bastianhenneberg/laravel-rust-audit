@@ -162,7 +162,7 @@ routing.web(|route| {
 
 Unter dem gewählten Präfix liegen `/audit` (die Einträge, neueste zuerst, 50 je Seite) und `/audit/{audit_entry}` (ein Eintrag). Gäste schicken sie über `Authenticate` des Frameworks zur Anmeldung, allen, denen `may_read_audit` es verwehrt, antworten sie mit `404`. Wer JSON verlangt, bekommt JSON, mit oder ohne `ui`.
 
-Die Liste lässt sich über die Abfrage eingrenzen: `subject=user:5` (ein Datensatz), `actor=user:5` oder `guest`, `console`, `schedule` bzw. `system` als `actor` (wer gehandelt hat), `action=updated` sowie `from` und `to` (Tage, `to` eingeschlossen). Was sich nicht lesen lässt, bleibt weg und wird so angezeigt. Geblättert wird mit einem Cursor, `next_page_url` und `previous_page_url`, damit eine Seite beim millionsten Eintrag so schnell ist wie beim ersten.
+Die Liste lässt sich über die Abfrage eingrenzen: `subject=user:5` (ein Datensatz), `actor=user:5` oder `guest`, `console`, `schedule` bzw. `system` als `actor` (wer gehandelt hat), `action=updated`, `batch` (die Einträge einer Massenänderung, nach ihrer Kennung) sowie `from` und `to` (Tage, `to` eingeschlossen). Was sich nicht lesen lässt, bleibt weg und wird so angezeigt. Geblättert wird mit einem Cursor, `next_page_url` und `previous_page_url`, damit eine Seite beim millionsten Eintrag so schnell ist wie beim ersten.
 
 ## 6. Der Schalter
 
@@ -200,23 +200,44 @@ AuditServiceProvider::<User>::new()
     .secret_names(SecretNames::default().also(["iban"]).except(["password_reset"]))
 ```
 
-Ein Schreiben per Abfrage löst kein Model-Ereignis aus; lies die Zeilen und schreibe sie mit jeder Spalte auf, die das
-Model nennt: `audit_deleted(&user)` für eine gelöschte Zeile, `audit_updated(&before, &after)` für eine geänderte, mit
-jeder Spalte, deren Wert sich unterscheidet. Eine maskierte Spalte lässt sich nicht vergleichen: Füge sie mit
-`.masked("password")` hinzu, wenn sie sich geändert hat.
+Ein Schreiben per Abfrage löst kein Model-Ereignis aus, das Protokoll sieht es also nicht von selbst. Lass es stattdessen
+über das Protokoll laufen: `delete_many` und `update_many` nehmen die Abfrage des Models, sperren die Zeilen, die sie
+trifft, in der Reihenfolge ihrer Schlüssel, ändern genau diese und schreiben für jeden Datensatz einen Eintrag, alles in
+einer Transaktion. Jeder Eintrag hält jede Spalte fest, die das Model nennt, wie bei einem einzelnen Datensatz, und die
+Bedingung der Abfrage als SQL mit Platzhaltern unter `condition`, nie die Werte dazu. Alle Einträge einer solchen
+Änderung gehören zu einer Massenänderung (`batch.id`, `batch.records`), auf die die Seiten, die Werkzeuge und
+`audit:list --batch` eingrenzen. Eine Abfrage ohne Treffer schreibt keinen Eintrag, und wie viele Datensätze sie auch
+trifft: Sie braucht einige Anweisungen je 500 davon, nicht eine je Datensatz.
 
 ```rust,ignore
-use laravel_rust_audit::audit_updated;
+use laravel_rust_audit::{delete_many, update_many};
 
-let now = laravel::now();
-let confirmed = db::query!(
-    "UPDATE users SET email_verified_at = {now} WHERE id = {before.id} AND email_verified_at IS NULL RETURNING *"
-)
-.select_as::<User>()
+let deleted = delete_many(User::query().filter(User::is_active.eq(false)))
+    .with("reason", "inactive for two years")
+    .await?;
+
+let archived = update_many(Post::query().filter(Post::published_at.is_null()), |drafts| {
+    update!(drafts { archived: true })
+})
 .await?;
-for after in &confirmed {
-    audit_updated(&before, after).await?;
-}
+```
+
+`update_many` gibt seiner Closure eine Abfrage für bis zu 500 der gesperrten Datensätze auf einmal und schreibt einen
+Eintrag für jeden Datensatz, dessen festgehaltene Spalten sich geändert haben. Eine maskierte Spalte lässt sich nicht
+vergleichen: Nenne sie mit `.masked(User::password)`, wenn die Änderung sie setzt.
+
+Für SQL, an dem das Protokoll keinen Teil hat, lies die Zeilen, die es zurückgibt, und schreibe sie auf:
+`audit_deleted_many(&rows)` für gelöschte Zeilen, als eine Massenänderung mit einer Anweisung je 500;
+`audit_deleted(&user)` und `audit_updated(&before, &after)` für eine einzelne Zeile, mit jeder Spalte, deren Wert sich
+unterscheidet.
+
+```rust,ignore
+use laravel_rust_audit::audit_deleted_many;
+
+let gone = db::query!("DELETE FROM users WHERE is_active = false RETURNING *")
+    .select_as::<User>()
+    .await?;
+audit_deleted_many(&gone).with("reason", "cleanup").await?;
 ```
 
 Das Lesen eines Datensatzes, das die Anwendung festhalten will, etwa ein Export oder ein Support-Blick in ein fremdes
@@ -347,6 +368,14 @@ Jedes Werkzeug fragt `may_read_audit`, bevor es seine Argumente liest, und antwo
 
 Nach `cargo update` mit `ui` `laravel audit:ui` ausführen, damit die Seiten in `resources/js` zur neuen Version passen; `assert_ui_current` schlägt fehl, bis das geschehen ist.
 
+### Von 0.4 auf 0.5
+
+`laravel migrate` ausführen: Zwei Migrationen ergänzen `audit_entries` um die Spalten der Massenänderung und ihren Index.
+Der Index entsteht außerhalb einer Transaktion, damit PostgreSQL währenddessen weiter Einträge annimmt; schlägt das
+fehl, den Index `audit_entries_batch_id_id_index` löschen und erneut migrieren. `AuditFilter` hat ein Feld mehr,
+`batch`: einen Filter mit `..AuditFilter::default()` bauen. Mit `ui` `laravel audit:ui` ausführen. Eine Anwendung, die
+die Namen des Zusammenhangs übersetzt, ergänzt `audit.context.condition` in jeder Sprache.
+
 ### Von 0.3 auf 0.4
 
 Zuerst die Anwendung auf laravel-rust 0.3 heben, wie dessen `docs/upgrade.md` es beschreibt, und diese Abhängigkeit im
@@ -355,7 +384,8 @@ selben Schritt auf `0.4`. Das Protokoll hat eine eingebaute Aktion mehr, `read`:
 
 ## Grenzen
 
-- **Änderungen ohne Model-Ereignisse werden nicht aufgezeichnet.** Ein Massen-`update!` auf eine Abfrage, `insert`, `upsert`, ein Schreiben in `model::without_events` oder mit `.quietly()` löst kein Ereignis aus, also sieht das Protokoll nichts. Solche Änderungen selbst mit `audit`, `audit_updated` oder `audit_deleted` schreiben.
+- **Änderungen ohne Model-Ereignisse werden nicht von selbst aufgezeichnet.** Ein Massen-`update!` oder `delete` auf eine Abfrage, `insert`, `upsert`, ein Schreiben in `model::without_events` oder mit `.quietly()` löst kein Ereignis aus, also sieht das Protokoll nichts. Änderungen per Abfrage über `delete_many` und `update_many` laufen lassen, die übrigen selbst mit `audit`, `audit_updated`, `audit_deleted` oder `audit_deleted_many` schreiben.
+- **Sperren, keine Bedingungen.** `delete_many` und `update_many` sperren die Zeilen, die eine Abfrage trifft; eine währenddessen eingefügte Zeile, die passen würde, bleibt unverändert. SQLite hat keine Zeilensperren: Dort schlägt eine Transaktion fehl, wenn sie schreibt, nachdem eine andere Verbindung ihre Zeilen geändert hat.
 - **Nur eine Transaktion macht es atomar.** In `db::transaction` bleibt ein Eintrag mit seiner Änderung oder wird mit ihr zurückgerollt. Außerhalb speichert das Framework die Änderung, bevor der Eintrag geschrieben wird; schlägt das Schreiben des Eintrags fehl, bleibt die Änderung ohne ihn, und der Aufrufer bekommt trotzdem den Fehler. Änderungen, die nachweisbar sein müssen, in eine Transaktion legen.
 - **Nur, was geschehen ist.** Abgelehnte Versuche werden nicht geschrieben; die stehen in den Logs des Frameworks und der Anwendung.
 - **Anmelden und Handeln in einer Anfrage.** Das Konto wird zu Beginn der Anfrage festgehalten; was eine Anfrage direkt nach dem Anmelden tut, zählt als das eines Gasts.

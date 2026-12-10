@@ -51,6 +51,24 @@ describe.each(['de', 'en'])('Show (%s)', (locale) => {
         );
     });
 
+    it('says which change of many records an entry is part of, and links all its entries', () => {
+        show({ ...entry, batch: { id: '0b6c4f62-6c2b-4c48-9d55-1e1f7f0e6a10', records: 37 } });
+
+        const details = screen.getByRole('region', { name: t('audit.entry.details') });
+        expect(within(details).getByText(t('audit.entry.batch'))).toBeTruthy();
+        expect(within(details).getByText(t('audit.entry.batch_records', { records: '37' }))).toBeTruthy();
+        expect(screen.getByRole('link', { name: t('audit.entry.of_batch') }).getAttribute('href')).toBe(
+            '/admin/audit?batch=0b6c4f62-6c2b-4c48-9d55-1e1f7f0e6a10',
+        );
+    });
+
+    it('names no change of many records for an entry of one', () => {
+        show();
+
+        expect(screen.queryByText(t('audit.entry.batch'))).toBeNull();
+        expect(screen.queryByRole('link', { name: t('audit.entry.of_batch') })).toBeNull();
+    });
+
     it('names a token and leaves out what was not kept', () => {
         show({
             ...entry,

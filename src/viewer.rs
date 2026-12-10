@@ -96,8 +96,8 @@ impl AuditTerm<'_> {
             AuditTerm::Tool("audit_entries_list") => {
                 "The audit log: who changed what on which record and when, newest \
                 first, 50 to a page. Narrow it to one record (`subject`, as `kind:key` such as `user:5`), to what one \
-                account did (`actor`, as `kind:id`, or `guest`, `console`, `schedule` or `system`), to an action, or to days. `next` is the \
-                `cursor` of the following page."
+                account did (`actor`, as `kind:id`, or `guest`, `console`, `schedule` or `system`), to an action, to one change of \
+                many records (`batch`), or to days. `next` is the `cursor` of the following page."
                     .to_owned()
             }
             AuditTerm::Tool("audit_entry_show") => {

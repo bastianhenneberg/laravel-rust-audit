@@ -1,9 +1,7 @@
 //! A small application with the audit log watching its users, its pages under `/admin`, and accounts of which
 //! administrators may read it.
 
-#[cfg(feature = "ui")]
 use std::sync::Arc;
-#[cfg(feature = "ui")]
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use laravel::auth::{Authenticatable, RememberToken};
@@ -223,7 +221,6 @@ async fn switch_module() -> laravel::Result<StatusCode> {
 }
 
 /// Counts the queries from now on.
-#[cfg(feature = "ui")]
 pub fn counting_queries() -> Arc<AtomicUsize> {
     let count = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&count);

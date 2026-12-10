@@ -29,6 +29,9 @@ pub struct AuditFilter {
     /// Only this action, such as `updated`.
     #[validate(max_length(64))]
     pub action: Option<String>,
+    /// Only the entries of one change of many records, by its [`Batch`](crate::Batch) id.
+    #[validate(max_length(36))]
+    pub batch: Option<String>,
     /// Only from this day on.
     pub from: Option<Date>,
     /// Only up to this day, the whole day included.
@@ -63,6 +66,10 @@ impl AuditFilter {
         asked(self.action.as_deref())
     }
 
+    fn batch(&self) -> Option<&str> {
+        asked(self.batch.as_deref())
+    }
+
     pub(crate) fn subject(&self) -> Option<(&str, &str)> {
         asked(self.subject.as_deref())?
             .split_once(':')
@@ -76,6 +83,7 @@ impl AuditFilter {
             actor: self.actor().map(|_| self.actor.clone().unwrap_or_default()),
             subject: self.subject().map(|_| self.subject.clone().unwrap_or_default()),
             action: self.action().map(str::to_owned),
+            batch: self.batch().map(str::to_owned),
             from: self.from,
             to: self.to,
         }
@@ -95,6 +103,9 @@ impl AuditFilter {
         }
         if let Some(action) = self.action() {
             conditions.push(AuditRecord::action.eq(action));
+        }
+        if let Some(batch) = self.batch() {
+            conditions.push(AuditRecord::batch_id.eq(batch));
         }
         // A day beyond the last moment a timestamp holds: nothing happened from then on, and everything up to then...
         if let Some(from) = self.from {
@@ -124,6 +135,7 @@ pub(crate) struct Understood {
     actor: Option<String>,
     subject: Option<String>,
     action: Option<String>,
+    batch: Option<String>,
     #[cfg_attr(feature = "typescript", ts(as = "Option<String>"))]
     from: Option<Date>,
     #[cfg_attr(feature = "typescript", ts(as = "Option<String>"))]

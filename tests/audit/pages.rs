@@ -93,6 +93,7 @@ async fn a_filter_with_a_control_character_is_left_out(app: Application) -> lara
         "subject=user:1%00x",
         "actor=us%00er:1",
         "actor=con%00sole",
+        "batch=0b6c%00x",
     ] {
         let response = app
             .get(format!("/admin/audit?{filter}"))
@@ -235,6 +236,38 @@ mod ui {
             .equals("entry.changes.0.new", "Ada Lovelace")
             .equals("entry.actor", json!({ "type": "console", "command": null }))
             .satisfies("index", |index: String| index.ends_with("/admin/audit"));
+
+        Ok(())
+    }
+
+    #[laravel::test(app = common::create)]
+    async fn the_page_narrows_to_one_change_of_many_records(app: Application) -> laravel::Result<()> {
+        let ada = User::admin().await?;
+        User::member().await?;
+        laravel_rust_audit::delete_many(User::query().filter(User::is_admin.eq(false)))
+            .with("reason", "inactive")
+            .await?;
+        let batch: String = db::table("audit_entries")
+            .filter(db::col("batch_id").is_not_null())
+            .value("batch_id")
+            .await?
+            .unwrap_or_default();
+
+        let queries = counting_queries();
+        app.get(format!("/admin/audit?batch={batch}"))
+            .acting_as(&ada)
+            .await
+            .assert_inertia()
+            .component("vendor/audit/Index")
+            .has_count("entries", 1)
+            .equals("entries.0.action", "deleted")
+            .equals("entries.0.subject.label", "Bob")
+            .equals("entries.0.batch", json!({ "id": batch, "records": 1 }))
+            .equals("entries.0.context.reason", "inactive")
+            .equals("entries.0.context_labels.condition", "Condition")
+            .equals("query.batch", batch.as_str());
+        let counted = queries.load(Ordering::SeqCst);
+        assert!(counted <= 6, "{counted} queries");
 
         Ok(())
     }

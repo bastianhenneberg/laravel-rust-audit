@@ -22,6 +22,9 @@ export type AuditShownSubject = {
     reference: string;
 };
 
+/** A change of many records at once: every entry it wrote has the same id. */
+export type AuditBatch = { id: string; records: number };
+
 /** An entry in the reader's words. */
 export type AuditShownEntry = {
     id: number;
@@ -37,6 +40,8 @@ export type AuditShownEntry = {
     context_labels?: Record<string, string>;
     request_id: string | null;
     ip: string | null;
+    /** The change of many records it is part of. */
+    batch: AuditBatch | null;
     href: string | null;
 };
 
@@ -45,6 +50,7 @@ export type AuditQuery = {
     actor: string | null;
     subject: string | null;
     action: string | null;
+    batch: string | null;
     from: string | null;
     to: string | null;
 };

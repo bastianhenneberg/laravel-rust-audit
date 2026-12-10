@@ -78,6 +78,7 @@ async fn invalid_arguments_are_named_by_their_field(app: Application) -> laravel
         ("audit_entry_show", json!({}), "id"),
         ("audit_entry_show", json!({ "id": 0 }), "id"),
         ("audit_entries_list", json!({ "action": "x".repeat(65) }), "action"),
+        ("audit_entries_list", json!({ "batch": "x".repeat(37) }), "batch"),
     ] {
         let invalid = call(&app, &token, tool, arguments).await;
         assert_eq!(invalid["isError"], json!(true), "{tool}");
@@ -101,6 +102,7 @@ async fn a_filter_with_a_control_character_is_left_out(app: Application) -> lara
         ("action", "crea\u{0}ted"),
         ("subject", "user:1\u{0}x"),
         ("actor", "us\u{0}er:1"),
+        ("batch", "0b6c\u{0}x"),
     ] {
         let listed = call(&app, &token, "audit_entries_list", json!({ field: value })).await;
         assert_eq!(listed["isError"], json!(false), "{field}: {listed}");
@@ -133,6 +135,7 @@ async fn the_tools_answer_as_the_pages_do(app: Application) -> laravel::Result<(
 
     let id = listed["entries"][0]["id"].clone();
     let shown = call(&app, &token, "audit_entry_show", json!({ "id": id })).await;
+    assert_eq!(shown["structuredContent"]["batch"], Value::Null);
     assert_eq!(shown["structuredContent"]["subject"]["label"], json!("Ada Lovelace"));
     assert_eq!(shown["structuredContent"]["changes"][0]["new"], json!("Ada Lovelace"));
 
@@ -239,6 +242,29 @@ async fn switched_off_the_logs_tools_are_gone_and_the_others_keep_their_own_swit
     let names = listed(&app, &token).await;
     assert!(names.contains(&"audit_entries_list".to_owned()), "{names:?}");
     assert!(!names.contains(&"users_promote_self".to_owned()), "{names:?}");
+
+    Ok(())
+}
+
+#[laravel::test(app = create_mcp)]
+async fn the_list_narrows_to_one_change_of_many_records(app: Application) -> laravel::Result<()> {
+    let ada = User::admin().await?;
+    User::member().await?;
+    laravel_rust_audit::delete_many(User::query().filter(User::is_admin.eq(false))).await?;
+    let batch: String = db::table("audit_entries")
+        .filter(db::col("batch_id").is_not_null())
+        .value("batch_id")
+        .await?
+        .unwrap_or_default();
+    let token = token(&ada).await?;
+
+    let listed = call(&app, &token, "audit_entries_list", json!({ "batch": batch })).await;
+
+    let listed = &listed["structuredContent"];
+    assert_eq!(listed["entries"].as_array().map(Vec::len), Some(1));
+    assert_eq!(listed["entries"][0]["action"], json!("deleted"));
+    assert_eq!(listed["entries"][0]["batch"], json!({ "id": batch, "records": 1 }));
+    assert_eq!(listed["query"]["batch"], json!(batch));
 
     Ok(())
 }

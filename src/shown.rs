@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 
 use crate::settings::Settings;
 use crate::viewer::{AuditTerm, AuditViewer};
-use crate::{Actor, AuditEntry};
+use crate::{Actor, AuditEntry, Batch};
 
 /// An entry in the reader's words, as the pages and the MCP tools show it.
 #[derive(Debug, Serialize)]
@@ -33,6 +33,8 @@ pub(crate) struct ShownEntry {
     context_labels: Option<BTreeMap<String, String>>,
     request_id: Option<String>,
     ip: Option<String>,
+    /// The change of many records it is part of.
+    batch: Option<Batch>,
     /// Where the entry is shown on its own; none outside a page.
     href: Option<String>,
 }
@@ -104,6 +106,7 @@ impl ShownEntry {
             context: (!entry.context.is_empty()).then_some(entry.context),
             request_id: entry.request_id,
             ip: entry.ip,
+            batch: entry.batch,
             href,
         }
     }

@@ -9,8 +9,9 @@
 //!
 //! The log watches the models an application names and writes an entry inside the transaction that changes them:
 //! inside `db::transaction`, a change and its entry are kept or rolled back together; outside one the change is
-//! stored first. What isn't a model write, such as a setting or a write that skips model events, the application
-//! writes with [`audit`]. Entries name who acted ([`Actor`]), keep only the columns the model names, and are kept for
+//! stored first. A change of many records by a query, which fires no model event, runs through [`delete_many`] or
+//! [`update_many`]: an entry for each record, as one batch. What isn't a model write, such as a setting, the
+//! application writes with [`audit`]. Entries name who acted ([`Actor`]), keep only the columns the model names, and are kept for
 //! 365 days unless the application chooses otherwise.
 //!
 //! ```ignore
@@ -40,6 +41,7 @@ mod commands;
 mod entry;
 pub mod http;
 mod listing;
+mod many;
 #[cfg(feature = "mcp")]
 pub mod mcp;
 mod menu;
@@ -65,9 +67,10 @@ use laravel::prelude::*;
 pub use action::Action;
 pub use actor::{Actor, act_as};
 pub use auditable::{Auditable, Audited};
-pub use entry::{AuditEntry, FieldChange, Subject};
+pub use entry::{AuditEntry, Batch, FieldChange, Subject};
 pub use laravel_rust_support::SecretNames;
 pub use listing::{AuditFilter, PER_PAGE, find, list};
+pub use many::{DeleteMany, PendingBatch, UpdateMany, audit_deleted_many, delete_many, update_many};
 pub use menu::{MenuItem, menu};
 pub use record::{NewEntry, PendingEntry, audit, audit_deleted, audit_read, audit_updated};
 pub use switch::{activate, deactivate, is_active};

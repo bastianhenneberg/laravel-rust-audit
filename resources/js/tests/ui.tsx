@@ -81,5 +81,6 @@ export const entry: AuditShownEntry = {
     ],
     request_id: 'req-1',
     ip: '127.0.0.1',
+    batch: null,
     href: '/admin/audit/12',
 };

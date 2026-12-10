@@ -7,7 +7,7 @@ import { type MessageKey, messages } from '../../vendor/audit/i18n';
 import { type AuditShownEntry, type AuditQuery } from '../../vendor/audit/types';
 import { entry, index, inLocale, Ui } from '../ui';
 
-const query: AuditQuery = { actor: null, subject: null, action: null, from: null, to: null };
+const query: AuditQuery = { actor: null, subject: null, action: null, batch: null, from: null, to: null };
 
 describe.each(['de', 'en'])('Index (%s)', (locale) => {
     const t = (key: MessageKey, replace: Record<string, string> = {}) =>
@@ -94,6 +94,16 @@ describe.each(['de', 'en'])('Index (%s)', (locale) => {
         expect(
             screen.getByRole('link', { name: t('audit.filters.remove', { filter: label }) }).getAttribute('href'),
         ).toBe('/admin/audit?action=updated');
+    });
+
+    it('shows a chosen change of many records as a filter to take away again', () => {
+        show({ query: { ...query, batch: '0b6c4f62-6c2b-4c48-9d55-1e1f7f0e6a10', action: 'deleted' } });
+
+        const label = t('audit.filters.batch');
+        expect(screen.getByText(label)).toBeTruthy();
+        expect(
+            screen.getByRole('link', { name: t('audit.filters.remove', { filter: label }) }).getAttribute('href'),
+        ).toBe('/admin/audit?action=deleted');
     });
 
     it('links the pages before and after', () => {

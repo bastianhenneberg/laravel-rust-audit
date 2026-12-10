@@ -25,6 +25,26 @@ async fn the_newest_entries_are_listed_on_the_console(app: Application) -> larav
 }
 
 #[laravel::test(app = common::create)]
+async fn the_entries_of_one_change_of_many_records_are_listed_on_the_console(app: Application) -> laravel::Result<()> {
+    User::admin().await?;
+    User::member().await?;
+    laravel_rust_audit::delete_many(User::query().filter(User::is_admin.eq(false))).await?;
+    let batch: String = db::table("audit_entries")
+        .filter(db::col("batch_id").is_not_null())
+        .value("batch_id")
+        .await?
+        .unwrap_or_default();
+
+    app.command(&format!("audit:list --batch {batch}"))
+        .await
+        .assert_successful()
+        .assert_output_contains("Bob")
+        .assert_output_missing("Ada");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn switching_the_pages_is_written_to_the_log(app: Application) -> laravel::Result<()> {
     app.command("audit:disable")
         .await

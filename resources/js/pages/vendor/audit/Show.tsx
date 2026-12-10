@@ -39,6 +39,9 @@ export default function Show({ entry, index }: ShowProps) {
         [t('audit.entry.request'), entry.request_id ? isolated(entry.request_id) : t('audit.entry.none')],
         [t('audit.entry.ip'), entry.ip ? isolated(entry.ip) : t('audit.entry.none')],
     ];
+    if (entry.batch) {
+        details.push([t('audit.entry.batch'), t('audit.entry.batch_records', { records: entry.batch.records })]);
+    }
 
     return (
         <div className="grid grid-cols-1 gap-6">
@@ -56,6 +59,13 @@ export default function Show({ entry, index }: ShowProps) {
                             <Button variant="outline" size="sm" asChild>
                                 <Link href={withQuery(index, { actor: entry.actor_reference })}>
                                     {t('audit.entry.of_actor')}
+                                </Link>
+                            </Button>
+                        )}
+                        {entry.batch && (
+                            <Button variant="outline" size="sm" asChild>
+                                <Link href={withQuery(index, { batch: entry.batch.id })}>
+                                    {t('audit.entry.of_batch')}
                                 </Link>
                             </Button>
                         )}
