@@ -72,7 +72,7 @@ pub struct AuditEntry {
 pub struct Batch {
     /// Its id, a UUID, as the `batch` filter takes it.
     pub id: String,
-    /// How many records it changed, with an entry each.
+    /// How many records it changed, which is how many entries it wrote: one for each.
     #[cfg_attr(feature = "typescript", ts(type = "number"))]
     pub records: u64,
 }

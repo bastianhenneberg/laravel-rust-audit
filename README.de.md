@@ -205,9 +205,11 @@ Ein Schreiben per Abfrage löst kein Model-Ereignis aus, das Protokoll sieht es 
 trifft, in der Reihenfolge ihrer Schlüssel, ändern genau diese und schreiben für jeden Datensatz einen Eintrag, alles in
 einer Transaktion. Jeder Eintrag hält jede Spalte fest, die das Model nennt, wie bei einem einzelnen Datensatz, und die
 Bedingung der Abfrage als SQL mit Platzhaltern unter `condition`, nie die Werte dazu. Alle Einträge einer solchen
-Änderung gehören zu einer Massenänderung (`batch.id`, `batch.records`), auf die die Seiten, die Werkzeuge und
-`audit:list --batch` eingrenzen. Eine Abfrage ohne Treffer schreibt keinen Eintrag, und wie viele Datensätze sie auch
-trifft: Sie braucht einige Anweisungen je 500 davon, nicht eine je Datensatz.
+Änderung gehören zu einer Massenänderung (`batch.id`, und `batch.records`, die Zahl der Datensätze, die sie geändert
+hat, und damit ihrer Einträge), auf die die Seiten, die Werkzeuge und `audit:list --batch` eingrenzen. Eine Änderung,
+die keinen Datensatz ändert, schreibt keinen Eintrag, und wie viele Datensätze sie auch trifft: Sie braucht einige
+Anweisungen je 500 davon, nicht eine je Datensatz. Auf MySQL und MariaDB können sich zwei solche Änderungen an denselben
+Zeilen verklemmen; die Datenbank beendet dann eine, und die läuft von vorn, bis zu dreimal insgesamt.
 
 ```rust,ignore
 use laravel_rust_audit::{delete_many, update_many};
@@ -224,7 +226,8 @@ let archived = update_many(Post::query().filter(Post::published_at.is_null()), |
 
 `update_many` gibt seiner Closure eine Abfrage für bis zu 500 der gesperrten Datensätze auf einmal und schreibt einen
 Eintrag für jeden Datensatz, dessen festgehaltene Spalten sich geändert haben. Eine maskierte Spalte lässt sich nicht
-vergleichen: Nenne sie mit `.masked(User::password)`, wenn die Änderung sie setzt.
+vergleichen: Nenne sie mit `.masked(User::password)`, wenn die Änderung sie setzt. Weil die Änderung noch einmal laufen
+kann, ist die Closure ein `Fn`.
 
 Für SQL, an dem das Protokoll keinen Teil hat, lies die Zeilen, die es zurückgibt, und schreibe sie auf:
 `audit_deleted_many(&rows)` für gelöschte Zeilen, als eine Massenänderung mit einer Anweisung je 500;
@@ -385,7 +388,8 @@ selben Schritt auf `0.4`. Das Protokoll hat eine eingebaute Aktion mehr, `read`:
 ## Grenzen
 
 - **Änderungen ohne Model-Ereignisse werden nicht von selbst aufgezeichnet.** Ein Massen-`update!` oder `delete` auf eine Abfrage, `insert`, `upsert`, ein Schreiben in `model::without_events` oder mit `.quietly()` löst kein Ereignis aus, also sieht das Protokoll nichts. Änderungen per Abfrage über `delete_many` und `update_many` laufen lassen, die übrigen selbst mit `audit`, `audit_updated`, `audit_deleted` oder `audit_deleted_many` schreiben.
-- **Sperren, keine Bedingungen.** `delete_many` und `update_many` sperren die Zeilen, die eine Abfrage trifft; eine währenddessen eingefügte Zeile, die passen würde, bleibt unverändert. SQLite hat keine Zeilensperren: Dort schlägt eine Transaktion fehl, wenn sie schreibt, nachdem eine andere Verbindung ihre Zeilen geändert hat.
+- **Ein Model auf einer eigenen Verbindung.** `delete_many` und `update_many` sperren und ändern seine Zeilen in einer Transaktion auf dieser Verbindung. Die Einträge gehen an die Verbindung des Protokolls, in einer eigenen Transaktion, als letzter Schritt der Änderung, bevor sie bestätigt wird: Ein fehlgeschlagenes Schreiben macht die Änderung rückgängig, aber beide werden nicht als eins bestätigt, und scheitert danach die Bestätigung der Änderung, bleiben ihre Einträge.
+- **Sperren, keine Bedingungen.** `delete_many` und `update_many` sperren die Zeilen, die eine Abfrage trifft; eine währenddessen eingefügte Zeile, die passen würde, bleibt unverändert. Die Zeilen bleiben gesperrt, bis die ganze Änderung geschrieben ist, und ihre Schlüssel und Einträge bleiben bis dahin im Speicher: Teile die Abfrage bei vielen Tausend Datensätzen. Postgres sortiert die Zeilen, bevor es sie sperrt, also warten zwei Änderungen an denselben Zeilen aufeinander. MySQL und MariaDB sperren in der Reihenfolge des Index, den die Bedingung liest, also können sich zwei davon verklemmen; die, die die Datenbank beendet, läuft von vorn, bis zu dreimal insgesamt, und schlägt danach fehl. SQLite hat keine Zeilensperren: Dort schlägt eine Transaktion fehl, wenn sie schreibt, nachdem eine andere Verbindung ihre Zeilen geändert hat.
 - **Nur eine Transaktion macht es atomar.** In `db::transaction` bleibt ein Eintrag mit seiner Änderung oder wird mit ihr zurückgerollt. Außerhalb speichert das Framework die Änderung, bevor der Eintrag geschrieben wird; schlägt das Schreiben des Eintrags fehl, bleibt die Änderung ohne ihn, und der Aufrufer bekommt trotzdem den Fehler. Änderungen, die nachweisbar sein müssen, in eine Transaktion legen.
 - **Nur, was geschehen ist.** Abgelehnte Versuche werden nicht geschrieben; die stehen in den Logs des Frameworks und der Anwendung.
 - **Anmelden und Handeln in einer Anfrage.** Das Konto wird zu Beginn der Anfrage festgehalten; was eine Anfrage direkt nach dem Anmelden tut, zählt als das eines Gasts.

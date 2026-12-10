@@ -23,11 +23,15 @@ Changes of many records by a query are on record: an entry for each record, as o
 - `delete_many(query)` and `update_many(query, |rows| update!(rows { .. }))`: inside one transaction they lock the
   rows the query matches in the order of their keys, change exactly those, and write an entry for each record, 500 to
   a statement. Each entry keeps the query's condition as SQL with placeholders under `condition`, never the values
-  bound to it. A query that matches nothing writes nothing. `.with(name, value)` adds to the context, and
-  `UpdateMany::masked(column)` records a masked column the update sets.
+  bound to it. A change that changes no record writes nothing. `.with(name, value)` adds to the context, and
+  `UpdateMany::masked(column)` records a masked column the update sets. When the database ends one for a deadlock, as
+  MySQL and MariaDB can for two changes on the same rows, it runs again from the start, up to three times in all. A
+  model on a connection of its own is locked and changed in a transaction on that connection; its entries are written
+  on the log's connection as the change's last step.
 - `audit_deleted_many(&rows)`: the entries for rows that SQL deleted and returned, as one batch, one statement for each
   500 instead of one for each row.
-- `Batch` and `AuditEntry::batch`: the id and the number of records of the change an entry is part of. The pages, the
+- `Batch` and `AuditEntry::batch`: the id of the change an entry is part of, and the number of records it changed,
+  which is the number of its entries. The pages, the
   MCP tool `audit_entries_list` and `audit:list --batch` narrow down to one.
 
 ### Changed

@@ -62,6 +62,16 @@ describe.each(['de', 'en'])('Show (%s)', (locale) => {
         );
     });
 
+    it('says a change of one record in the singular', () => {
+        show({ ...entry, batch: { id: '0b6c4f62-6c2b-4c48-9d55-1e1f7f0e6a10', records: 1 } });
+
+        const details = screen.getByRole('region', { name: t('audit.entry.details') });
+        const said = t('audit.entry.batch_record', { records: '1' });
+        expect(said).toBe(locale === 'de' ? 'einer Massenänderung von 1 Datensatz' : 'a change of 1 record at once');
+        expect(within(details).getByText(said)).toBeTruthy();
+        expect(within(details).queryByText(t('audit.entry.batch_records', { records: '1' }))).toBeNull();
+    });
+
     it('names no change of many records for an entry of one', () => {
         show();
 

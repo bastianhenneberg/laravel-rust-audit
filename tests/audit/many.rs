@@ -4,9 +4,9 @@
 use std::sync::{Arc, Mutex};
 
 use laravel::db::{self, values};
-use laravel::model::update;
+use laravel::model::{model, update};
 use laravel::testing::prelude::*;
-use laravel_rust_audit::{AuditEntry, AuditFilter, audit_deleted_many, delete_many, update_many};
+use laravel_rust_audit::{AuditEntry, AuditFilter, Auditable, Audited, audit_deleted_many, delete_many, update_many};
 use serde_json::Value;
 
 use crate::common::{self, User, written};
@@ -154,6 +154,30 @@ async fn updating_by_query_writes_what_changed_for_each_record(_app: Application
     );
     assert_eq!(bob_entry.batch.as_ref().map(|batch| batch.records), Some(2));
     assert_eq!(bob_entry.context["reason"], json!("everyone helps"));
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_batch_counts_the_records_that_changed_not_the_ones_that_matched(_app: Application) -> laravel::Result<()> {
+    let admin = User::admin().await?;
+    User::member().await?;
+    User::member().await?;
+    let before = written().await?.len();
+
+    // Three records match; the administrator already is one, so two change.
+    update_many(User::query(), |everyone| update!(everyone { is_admin: true })).await?;
+
+    assert_eq!(written().await?.len(), before + 2);
+    let filter = AuditFilter {
+        action: Some("updated".to_owned()),
+        ..AuditFilter::default()
+    };
+    let promoted = entries(&admin, &filter).await?;
+    assert_eq!(promoted.len(), 2);
+    for entry in &promoted {
+        assert_eq!(entry.batch.as_ref().map(|batch| batch.records), Some(2));
+    }
 
     Ok(())
 }
@@ -307,6 +331,67 @@ async fn switched_off_the_change_runs_and_nothing_is_written(_app: Application) 
 
     assert_eq!(deleted, 1);
     assert_eq!(written().await?.len(), before);
+
+    Ok(())
+}
+
+/// Stored on the connection `second`, a database apart from the log's.
+#[model(table = "ledger_lines", connection = "second")]
+pub struct LedgerLine {
+    pub id: i64,
+    pub amount: i64,
+}
+
+impl Auditable for LedgerLine {
+    fn audit_label(&self) -> String {
+        format!("Line {}", self.id)
+    }
+
+    fn audited() -> Audited<Self> {
+        Audited::columns().column(LedgerLine::amount)
+    }
+}
+
+#[laravel::test(app = common::create)]
+async fn a_model_on_a_connection_of_its_own_changes_in_a_transaction_on_that_connection(
+    _app: Application,
+) -> laravel::Result<()> {
+    db::connection("second")?
+        .schema()
+        .create("ledger_lines", |table| {
+            table.id();
+            table.big_integer("amount");
+        })
+        .await?;
+    let lines = || db::table("ledger_lines").connection("second");
+    lines()
+        .insert(vec![values! { amount: 1 }, values! { amount: 2 }])
+        .await?;
+    let before = written().await?.len();
+    let statements = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&statements);
+    db::listen(move |query| seen.lock().unwrap().push((query.connection.clone(), query.sql.clone())));
+
+    let deleted = delete_many(LedgerLine::query()).await?;
+
+    assert_eq!(deleted, 2);
+    assert_eq!(lines().count().await?, 0);
+    assert_eq!(written().await?.len(), before + 2);
+    let on_second: Vec<String> = statements
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(connection, _)| connection == "second")
+        .map(|(_, sql)| sql.clone())
+        .collect();
+    // The change began a transaction on `second` before it read or deleted anything there.
+    assert!(
+        on_second
+            .first()
+            .is_some_and(|sql| sql.starts_with("BEGIN") || sql.starts_with("SAVEPOINT")),
+        "{on_second:?}"
+    );
+    assert!(on_second.iter().any(|sql| sql.starts_with("delete")), "{on_second:?}");
 
     Ok(())
 }

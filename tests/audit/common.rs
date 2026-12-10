@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use laravel::auth::{Authenticatable, RememberToken};
+use laravel::config::database::ConnectionConfig;
 use laravel::db;
 use laravel::foundation::ApplicationBuilder;
 use laravel::hash::PasswordHash;
@@ -99,6 +100,13 @@ pub fn configure_with(provider: fn() -> AuditServiceProvider<User>) -> Applicati
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_migrations(migrations())
+        // A database of its own, in memory, for a model stored apart from the log.
+        .with_config(|config, _| {
+            config.database.add_connection(
+                "second",
+                ConnectionConfig::new("sqlite:file:audit_tests_second?mode=memory&cache=shared"),
+            );
+        })
         .with_auth(|auth, _| {
             auth.session::<model::Users<User>>();
         })

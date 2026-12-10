@@ -40,7 +40,12 @@ export default function Show({ entry, index }: ShowProps) {
         [t('audit.entry.ip'), entry.ip ? isolated(entry.ip) : t('audit.entry.none')],
     ];
     if (entry.batch) {
-        details.push([t('audit.entry.batch'), t('audit.entry.batch_records', { records: entry.batch.records })]);
+        details.push([
+            t('audit.entry.batch'),
+            t(entry.batch.records === 1 ? 'audit.entry.batch_record' : 'audit.entry.batch_records', {
+                records: entry.batch.records,
+            }),
+        ]);
     }
 
     return (

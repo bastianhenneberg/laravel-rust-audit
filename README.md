@@ -204,9 +204,11 @@ A write by query fires no model event, so the log doesn't see it by itself. Run 
 `delete_many` and `update_many` take the model's query, lock the rows it matches in the order of their keys, change
 exactly those, and write an entry for each record, all in one transaction. Each entry keeps every column the model
 names, as for a single record, and the query's condition as SQL with placeholders under `condition`, never the values
-bound to it. All entries of one such change share a batch (`batch.id`, `batch.records`), which the pages, the tools and
-`audit:list --batch` narrow down to. A query that matches nothing writes no entry, and however many records it matches,
-it takes a few statements for each 500 of them, not one for each.
+bound to it. All entries of one such change share a batch (`batch.id`, and `batch.records`, the number of records it
+changed and so of its entries), which the pages, the tools and `audit:list --batch` narrow down to. A change that
+changes no record writes no entry, and however many records it matches, it takes a few statements for each 500 of
+them, not one for each. On MySQL and MariaDB two such changes on the same rows can deadlock; the database then ends
+one, and it runs again from the start, up to three times in all.
 
 ```rust,ignore
 use laravel_rust_audit::{delete_many, update_many};
@@ -223,7 +225,7 @@ let archived = update_many(Post::query().filter(Post::published_at.is_null()), |
 
 `update_many` gives its closure a query for up to 500 of the locked records at a time and writes an entry for each
 record whose recorded columns changed. A masked column can't be compared: name it with `.masked(User::password)` when
-the update sets it.
+the update sets it. Since the change may run again, the closure is a `Fn`.
 
 For SQL the log runs no part of, read the rows it returns and write them down: `audit_deleted_many(&rows)` for rows
 deleted, as one batch in one statement for each 500; `audit_deleted(&user)` and `audit_updated(&before, &after)` for a
@@ -382,7 +384,8 @@ adds `audit.actions.read` to each language.
 ## Limitations
 
 - **Writes without model events aren't recorded by themselves.** A bulk `update!` or `delete` on a query, `insert`, `upsert`, a write inside `model::without_events` or with `.quietly()` fires no event, so the log sees nothing. Run changes by query through `delete_many` and `update_many`, and write the others yourself with `audit`, `audit_updated`, `audit_deleted` or `audit_deleted_many`.
-- **Locks, not predicates.** `delete_many` and `update_many` lock the rows a query matches; a row inserted meanwhile that would match isn't changed. SQLite has no row locks: there a transaction whose rows another connection changed fails when it writes.
+- **A model on a connection of its own.** `delete_many` and `update_many` lock and change its rows in a transaction on that connection. The entries go to the log's connection, in a transaction of their own, as the change's last step before it commits: a failed write undoes the change, but the two don't commit as one, and should the change fail to commit after that, its entries stay.
+- **Locks, not predicates.** `delete_many` and `update_many` lock the rows a query matches; a row inserted meanwhile that would match isn't changed. The rows stay locked until the whole change is written, and their keys and entries stay in memory until then: for many thousands of records, split the query. Postgres sorts the rows before it locks them, so two changes on the same rows wait for each other. MySQL and MariaDB lock in the order of the index the condition reads, so two of them can deadlock; the one the database ends runs again, up to three times in all, and fails after that. SQLite has no row locks: there a transaction whose rows another connection changed fails when it writes.
 - **Only a transaction makes it atomic.** Inside `db::transaction` an entry is kept or rolled back with its change. Outside one the framework stores the change before the entry is written; should writing the entry fail, the change stays without it, and the caller still gets the error. Wrap writes that must be on record in a transaction.
 - **Only what happened.** Refused attempts are not written; the framework's and your logs have those.
 - **Signing in and acting in one request.** The account is noted when the request starts, so what a request does right after signing someone in counts as a guest's.

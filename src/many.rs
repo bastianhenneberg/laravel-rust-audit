@@ -3,7 +3,7 @@
 //! A write by query fires no model event, so the log doesn't see it by itself. These functions run it for the log:
 //! inside one transaction they lock the rows the query matches, in the order of their keys, read them, change exactly
 //! those rows, and write the entries, a few hundred records to a statement. Each entry keeps the query's condition as
-//! SQL with placeholders, never the values bound to it. A query that matches nothing writes no entry.
+//! SQL with placeholders, never the values bound to it. A change that changes no record writes no entry.
 
 use std::collections::HashMap;
 use std::pin::Pin;
@@ -21,8 +21,15 @@ use crate::entry::{self, Batch, BatchEntry, FieldChange, Subject};
 /// below the fewest values a statement may bind, 32 766 on SQLite.
 const RECORDS_PER_ROUND: usize = 500;
 
+/// How often a change of many records runs when the database ends it for a deadlock, the first time included, as
+/// Laravel's `DB::transaction($callback, 3)`.
+const ATTEMPTS: u32 = 3;
+
 /// Deletes every record `query` matches, with an entry for each that keeps every column the log records of it, as
 /// [`audit_deleted`](crate::audit_deleted) does; awaited, the number of deleted records.
+///
+/// When the database ends the delete for a deadlock, as MySQL and MariaDB can for two changes on the same rows, it runs
+/// again from the start, up to three times in all.
 ///
 /// ```ignore
 /// let deleted = laravel_rust_audit::delete_many(User::query().filter(User::is_active.eq(false)))
@@ -41,6 +48,8 @@ pub fn delete_many<M: Auditable>(query: Builder<M>) -> DeleteMany<M> {
 /// them.
 ///
 /// `update` is given a query for some of the records at a time and runs the change on it, such as with `update!`.
+/// When the database ends the change for a deadlock, it runs again from the start, `update` with it, up to three times
+/// in all.
 /// A masked column can't be compared; name it with [`masked`](UpdateMany::masked) when `update` sets it.
 ///
 /// ```ignore
@@ -54,7 +63,7 @@ pub fn delete_many<M: Auditable>(query: Builder<M>) -> DeleteMany<M> {
 pub fn update_many<M, F, W>(query: Builder<M>, update: F) -> UpdateMany<M, F>
 where
     M: Auditable,
-    F: FnMut(Builder<M>) -> W + Send + 'static,
+    F: Fn(Builder<M>) -> W + Send + Sync + 'static,
     W: IntoFuture<Output = laravel::Result<u64>>,
     W::IntoFuture: Send,
 {
@@ -122,23 +131,25 @@ impl<M: Auditable> IntoFuture for DeleteMany<M> {
         Box::pin(async move {
             let Self { query, mut context } = self;
             note_condition(&mut context, &query)?;
-            db::transaction(async |_| {
-                let keys = locked_keys(&query).await?;
-                let batch = Batch::of(keys.len());
-                let audited = M::audited();
-                let mut deleted = 0;
-                for round in keys.chunks(RECORDS_PER_ROUND) {
-                    let records: Vec<M> = rows_of::<M>(round).get().await?;
-                    deleted += rows_of::<M>(round).delete().await?;
-                    let entries = records
-                        .iter()
-                        .map(|record| (Subject::of(record), changes(audited.deleted(record))))
-                        .collect();
-                    entry::write_batch(Action::DELETED, entries, &context, &batch).await?;
-                }
-                Ok(deleted)
-            })
-            .await
+            connection_of::<M>()?
+                .transaction_with_attempts(ATTEMPTS, async |_| {
+                    let keys = locked_keys(&query).await?;
+                    let audited = M::audited();
+                    let mut deleted = 0;
+                    let mut entries = Vec::with_capacity(keys.len());
+                    for round in keys.chunks(RECORDS_PER_ROUND) {
+                        let records: Vec<M> = rows_of::<M>(round).get().await?;
+                        deleted += rows_of::<M>(round).delete().await?;
+                        entries.extend(
+                            records
+                                .iter()
+                                .map(|record| (Subject::of(record), changes(audited.deleted(record)))),
+                        );
+                    }
+                    write_entries::<M>(Action::DELETED, entries, &context).await?;
+                    Ok(deleted)
+                })
+                .await
         })
     }
 }
@@ -180,7 +191,7 @@ impl<M: Model, F> std::fmt::Debug for UpdateMany<M, F> {
 impl<M, F, W> IntoFuture for UpdateMany<M, F>
 where
     M: Auditable,
-    F: FnMut(Builder<M>) -> W + Send + 'static,
+    F: Fn(Builder<M>) -> W + Send + Sync + 'static,
     W: IntoFuture<Output = laravel::Result<u64>>,
     W::IntoFuture: Send,
 {
@@ -191,42 +202,38 @@ where
         Box::pin(async move {
             let Self {
                 query,
-                mut update,
+                update,
                 masked,
                 mut context,
             } = self;
             note_condition(&mut context, &query)?;
-            db::transaction(async |_| {
-                let keys = locked_keys(&query).await?;
-                let batch = Batch::of(keys.len());
-                let audited = M::audited();
-                let mut updated = 0;
-                for round in keys.chunks(RECORDS_PER_ROUND) {
-                    let mut before: HashMap<M::Key, M> = rows_of::<M>(round)
-                        .get::<M>()
-                        .await?
-                        .into_iter()
-                        .map(|record| (M::META.key.get(&record).clone(), record))
-                        .collect();
-                    updated += update(within(&query, round)).await?;
-                    let after: Vec<M> = rows_of::<M>(round).get().await?;
+            connection_of::<M>()?
+                .transaction_with_attempts(ATTEMPTS, async |_| {
+                    let keys = locked_keys(&query).await?;
+                    let audited = M::audited();
+                    let mut updated = 0;
+                    let mut entries: Vec<BatchEntry> = Vec::new();
+                    for round in keys.chunks(RECORDS_PER_ROUND) {
+                        let mut before: HashMap<M::Key, M> = rows_of::<M>(round)
+                            .get::<M>()
+                            .await?
+                            .into_iter()
+                            .map(|record| (M::META.key.get(&record).clone(), record))
+                            .collect();
+                        updated += update(within(&query, round)).await?;
+                        let after: Vec<M> = rows_of::<M>(round).get().await?;
 
-                    let entries: Vec<BatchEntry> = after
-                        .iter()
-                        .filter_map(|record| {
+                        entries.extend(after.iter().filter_map(|record| {
                             let was = before.remove(M::META.key.get(record))?;
                             let mut changed = changes(audited.compared(&was, record));
                             changed.extend(masked.iter().map(|column| FieldChange::of(column, Recorded::Masked)));
                             (!changed.is_empty()).then(|| (Subject::of(record), changed))
-                        })
-                        .collect();
-                    if !entries.is_empty() {
-                        entry::write_batch(Action::UPDATED, entries, &context, &batch).await?;
+                        }));
                     }
-                }
-                Ok(updated)
-            })
-            .await
+                    write_entries::<M>(Action::UPDATED, entries, &context).await?;
+                    Ok(updated)
+                })
+                .await
         })
     }
 }
@@ -266,23 +273,20 @@ impl IntoFuture for PendingBatch {
         Box::pin(async move {
             let Self {
                 action,
-                mut entries,
+                entries,
                 context,
             } = self;
-            let batch = Batch::of(entries.len());
-            while !entries.is_empty() {
-                let rest = entries.split_off(entries.len().min(RECORDS_PER_ROUND));
-                entry::write_batch(action, entries, &context, &batch).await?;
-                entries = rest;
-            }
-            Ok(())
+            write_as_one_batch(action, entries, &context).await
         })
     }
 }
 
-/// The keys of the records `query` matches, locked until the transaction ends. Every change of many records locks in
-/// the order of the keys, so two of them on the same rows wait for each other rather than deadlock. SQLite has no row
-/// locks; there a transaction whose rows changed meanwhile fails when it writes.
+/// The keys of the records `query` matches, locked until the transaction ends, asked for in the order of the keys.
+///
+/// Postgres sorts before it locks, so two changes of many records on the same rows wait for each other. MySQL and
+/// MariaDB lock as they read, in the order of the index the condition uses, so two of them can deadlock; the database
+/// ends one, and it runs again, up to [`ATTEMPTS`] times. SQLite has no row locks; there a transaction whose rows
+/// changed meanwhile fails when it writes.
 async fn locked_keys<M: Model>(query: &Builder<M>) -> laravel::Result<Vec<M::Key>> {
     query
         .clone()
@@ -310,6 +314,44 @@ fn within<M: Model>(query: &Builder<M>, round: &[M::Key]) -> Builder<M> {
         .unordered()
         .offset(0)
         .filter(M::META.key.is_in(round.to_vec()))
+}
+
+/// The connection `M` is stored on: a change of its records locks, changes and commits there.
+fn connection_of<M: Model>() -> laravel::Result<db::Connection> {
+    M::META.connection.map_or_else(db::default_connection, db::connection)
+}
+
+/// Writes the entries of a change of records of `M`, as its last step before it commits: in its transaction when the
+/// log keeps its entries on `M`'s connection, or else in a transaction of their own on the log's connection, so that a
+/// failed write still undoes the change.
+async fn write_entries<M: Model>(
+    action: Action,
+    entries: Vec<BatchEntry>,
+    context: &Map<String, Value>,
+) -> laravel::Result<()> {
+    let log = db::default_connection()?;
+    if connection_of::<M>()?.name() == log.name() {
+        write_as_one_batch(action, entries, context).await
+    } else {
+        // Boxed, so that the future of the change that waits on it stays small.
+        Box::pin(log.transaction(async |_| write_as_one_batch(action, entries, context).await)).await
+    }
+}
+
+/// Writes `entries` as one batch, as many records as there are entries, a round of them to a statement; nothing for
+/// none.
+async fn write_as_one_batch(
+    action: Action,
+    mut entries: Vec<BatchEntry>,
+    context: &Map<String, Value>,
+) -> laravel::Result<()> {
+    let batch = Batch::of(entries.len());
+    while !entries.is_empty() {
+        let rest = entries.split_off(entries.len().min(RECORDS_PER_ROUND));
+        entry::write_batch(action, entries, context, &batch).await?;
+        entries = rest;
+    }
+    Ok(())
 }
 
 /// Notes `query`'s condition under `condition`, as SQL with placeholders: what it asked for, never with which values.
