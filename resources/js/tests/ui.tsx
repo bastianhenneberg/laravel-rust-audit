@@ -2,7 +2,7 @@ import { usePage } from '@inertiajs/react';
 import { type ReactNode } from 'react';
 import { vi } from 'vite-plus/test';
 
-import { type AuditShownEntry } from '../vendor/audit/types';
+import { type AuditShownEntry } from '@/wayfinder/pages';
 import { type AuditTableProps, AuditUi } from '../vendor/audit/ui';
 
 // A plain table in place of the application's: the tests check the audit log's pages, not how an application draws

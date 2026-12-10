@@ -20,7 +20,6 @@ const PAGES: Pages = laravel_rust_support::pages![
     "vendor/audit/format.ts",
     "vendor/audit/frame.tsx",
     "vendor/audit/i18n.ts",
-    "vendor/audit/types.ts",
     "vendor/audit/ui.tsx",
 ];
 

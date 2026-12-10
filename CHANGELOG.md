@@ -3,6 +3,26 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.6.0 – Unreleased
+
+The pages' props are Rust types that `wayfinder:generate` writes into the application's TypeScript, so a page reads
+exactly what the server sends.
+
+### Upgrading
+
+1. With `ui`, add [`laravel-rust-wayfinder`](https://crates.io/crates/laravel-rust-wayfinder) 0.3 to the application
+   and register its `WayfinderServiceProvider`, if it doesn't have them yet.
+2. Run `laravel audit:ui`, then `laravel wayfinder:generate`: the pages import their types from `@/wayfinder/pages`.
+3. With `mcp`, raise `laravel-rust-mcp-access` to 0.6 in the same step: the log's tools take its areas.
+
+### Changed
+
+- The pages `vendor/audit/Index` and `vendor/audit/Show` derive `laravel_rust_wayfinder::Page`; their props and the
+  JSON they send stay the same. `ui` brings `typescript` along.
+- `vendor/audit/types.ts` is gone: its types (`AuditShownEntry`, `AuditQuery`, …) come from `@/wayfinder/pages`, with
+  `AuditPages` for the links to the pages before and after. `laravel audit:ui` removes the old file.
+- Requires `laravel-rust-mcp-access` 0.6 with `mcp`.
+
 ## 0.5.0 – 2026-12-10
 
 Changes of many records by a query are on record: an entry for each record, as one batch, with the query's condition.

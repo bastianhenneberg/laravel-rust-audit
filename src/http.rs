@@ -8,8 +8,6 @@ use std::marker::PhantomData;
 
 use laravel::http::{Middleware, Next};
 #[cfg(feature = "ui")]
-use laravel::inertia;
-#[cfg(feature = "ui")]
 use laravel::pagination::CursorPaginator;
 use laravel::prelude::*;
 #[cfg(feature = "ui")]
@@ -54,7 +52,7 @@ pub async fn index<U: AuditViewer>(
     #[cfg(feature = "ui")]
     if !request.wants_json() {
         let page = IndexPage::of(&*viewer, found, &filter).await?;
-        return Ok(inertia::render("vendor/audit/Index", page).into_response());
+        return Ok(page.render().into_response());
     }
     #[cfg(not(feature = "ui"))]
     let _ = request;
@@ -78,7 +76,7 @@ pub async fn show<U: AuditViewer>(
             entry: ShownEntry::of(&*viewer, entry, Some(route!(show::<U>, id)?)),
             index: route!(index::<U>)?,
         };
-        return Ok(inertia::render("vendor/audit/Show", page).into_response());
+        return Ok(page.render().into_response());
     }
     #[cfg(not(feature = "ui"))]
     let _ = request;
@@ -87,19 +85,29 @@ pub async fn show<U: AuditViewer>(
 
 /// The links to the page before and after, from the cursor.
 #[cfg(feature = "ui")]
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "AuditPages")]
 struct Pages {
+    /// The page of newer entries; none on the first.
     previous: Option<String>,
+    /// The page of older entries; none on the last.
     next: Option<String>,
 }
 
+/// The entries, newest first, as the filters narrow them down.
 #[cfg(feature = "ui")]
-#[derive(Serialize)]
+#[derive(laravel_rust_wayfinder::Page)]
+#[page("vendor/audit/Index")]
 struct IndexPage {
+    /// The entries of this page, in the reader's words.
     entries: Vec<ShownEntry>,
+    /// The links to the pages before and after.
     pages: Pages,
+    /// The filters as the server understood them.
     query: listing::Understood,
+    /// The actions to filter by, in the reader's words.
     actions: Vec<Choice>,
+    /// The list without filters.
     index: String,
 }
 
@@ -131,9 +139,13 @@ impl IndexPage {
     }
 }
 
+/// One entry with the old and new value of each column.
 #[cfg(feature = "ui")]
-#[derive(Serialize)]
+#[derive(laravel_rust_wayfinder::Page)]
+#[page("vendor/audit/Show")]
 struct ShowPage {
+    /// The entry, in the reader's words.
     entry: ShownEntry,
+    /// The list of all entries.
     index: String,
 }

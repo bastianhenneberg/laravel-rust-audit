@@ -112,6 +112,9 @@ pub fn configure_with(provider: fn() -> AuditServiceProvider<User>) -> Applicati
         })
         .with_providers(move |providers| {
             providers.add(provider());
+            // The page types, as an application generates them; the test's own routes aren't the package's.
+            #[cfg(feature = "ui")]
+            providers.add(laravel_rust_wayfinder::WayfinderServiceProvider::new().except([env!("CARGO_CRATE_NAME")]));
         })
         .with_routing(|routing, _| {
             routing.web(|route| {

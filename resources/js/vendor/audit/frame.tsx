@@ -3,7 +3,7 @@ import { type ReactNode, useId } from 'react';
 
 import { isolated } from './format';
 import { type MessageKey, useTranslation } from './i18n';
-import { type AuditActor } from './types';
+import { type AuditActor } from '@/wayfinder/pages';
 
 // The frame of the audit log's pages: a header across the full width and the sections below it.
 

@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vite-plus/test';
 import Show from '../../pages/vendor/audit/Show';
 import { isolated } from '../../vendor/audit/format';
 import { type MessageKey, messages } from '../../vendor/audit/i18n';
-import { type AuditShownEntry } from '../../vendor/audit/types';
+import { type AuditShownEntry } from '@/wayfinder/pages';
 import { entry, index, inLocale, Ui } from '../ui';
 
 describe.each(['de', 'en'])('Show (%s)', (locale) => {

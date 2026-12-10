@@ -26,11 +26,12 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_audit::routes::<Us
 - Rust 1.99 or newer
 - `laravel-rust` 0.3 with a database driver, and the `features` table (`laravel::feature::table!()`), where the log's switch is kept
 - PostgreSQL, MySQL 8.4, MariaDB 11.8 or SQLite; the tests run on all four
+- With `ui`: [`laravel-rust-wayfinder`](https://crates.io/crates/laravel-rust-wayfinder) 0.3 in the application, for the pages' types
 
 | Feature | Default | What it does |
 | --- | --- | --- |
-| `ui` | no | The pages, rendered with Inertia, and `laravel audit:ui`. Without it the same routes answer JSON. |
-| `mcp` | no | The log's tools for MCP clients, on [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.3, and `mcp::attributed`, which names a token's holder for every tool. |
+| `ui` | no | The pages, rendered with Inertia, their props typed in Rust for `wayfinder:generate`, and `laravel audit:ui`. Without it the same routes answer JSON. Brings `typescript` along. |
+| `mcp` | no | The log's tools for MCP clients, on [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.6, and `mcp::attributed`, which names a token's holder for every tool. |
 | `typescript` | no | `ts_rs::TS` for the types the pages show, with an `Audit` prefix (`AuditActor`, `AuditEntry`, …). |
 
 ## 1. Install
@@ -313,6 +314,8 @@ The log writes entries and deletes old ones; it never changes one. Give the appl
 
 With the `ui` feature the pages come with the crate. Run `laravel audit:ui` after installing and after every update: it writes them to `resources/js/pages/vendor/audit` and `resources/js/vendor/audit`, replacing what an earlier version wrote, and Vite builds them with your own pages. Check the files in.
 
+The pages read their props from `@/wayfinder/pages`, which `laravel wayfinder:generate` writes from the package's Rust types; their names begin with `Audit`. Register `WayfinderServiceProvider` and run `laravel wayfinder:generate` after `laravel audit:ui`, as for your own pages.
+
 The pages draw their list with your application's table. Hand it to them once, around every page:
 
 ```tsx
@@ -366,6 +369,12 @@ Each tool asks `may_read_audit` before it reads its arguments and answers "not f
 ## Updating
 
 After `cargo update`, run `laravel audit:ui` with `ui`, so the pages in `resources/js` match the new version; `assert_ui_current` fails until you do.
+
+### From 0.5 to 0.6
+
+With `ui`, the application needs [`laravel-rust-wayfinder`](https://crates.io/crates/laravel-rust-wayfinder) 0.3 with
+its `WayfinderServiceProvider`: the pages read their props from `@/wayfinder/pages`. Run `laravel audit:ui`, then
+`laravel wayfinder:generate`. With `mcp`, raise `laravel-rust-mcp-access` to 0.6 in the same step.
 
 ### From 0.4 to 0.5
 

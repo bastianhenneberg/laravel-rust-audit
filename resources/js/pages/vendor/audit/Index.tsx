@@ -3,22 +3,14 @@ import { useEffect } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { type AuditShownEntry, type PageProps } from '@/wayfinder/pages';
 
 import { isolated, moment, withQuery } from '../../../vendor/audit/format';
 import { PageHeader, useActorName } from '../../../vendor/audit/frame';
 import { useTranslation } from '../../../vendor/audit/i18n';
-import { type AuditChoice, type AuditShownEntry, type AuditQuery } from '../../../vendor/audit/types';
 import { useDataTable } from '../../../vendor/audit/ui';
 
-interface IndexProps {
-    entries: AuditShownEntry[];
-    pages: { previous: string | null; next: string | null };
-    query: AuditQuery;
-    actions: AuditChoice[];
-    index: string;
-}
-
-export default function Index({ entries, pages, query, actions, index }: IndexProps) {
+export default function Index({ entries, pages, query, actions, index }: PageProps<'vendor/audit/Index'>) {
     const { t, locale } = useTranslation();
     const { url } = usePage();
     const DataTable = useDataTable();

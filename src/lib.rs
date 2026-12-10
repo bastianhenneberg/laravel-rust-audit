@@ -51,8 +51,6 @@ mod settings;
 mod shown;
 mod stored;
 mod switch;
-#[cfg(all(test, feature = "typescript", feature = "ui"))]
-mod typescript;
 #[cfg(feature = "ui")]
 mod ui;
 mod viewer;
