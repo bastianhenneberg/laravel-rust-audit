@@ -1,8 +1,8 @@
 //! The audit log's routes: the entries and one entry. Each asks the application through
 //! [`AuditViewer::may_read_audit`] first and answers `404` to someone who may not read the log.
 //!
-//! A client that asks for JSON gets the entries as [`AuditEntry`] values. Without the `ui` feature every client gets
-//! JSON. With it, a browser gets the page, with every action, kind and column in the reader's words.
+//! A client that asks for JSON gets the entries as [`AuditEntry`](crate::AuditEntry) values. Without the `ui` feature
+//! every client gets JSON. With it, a browser gets the page, with every action, kind and column in the reader's words.
 
 use std::marker::PhantomData;
 
@@ -13,8 +13,6 @@ use laravel::prelude::*;
 #[cfg(feature = "ui")]
 use serde::Serialize;
 
-#[cfg(feature = "ui")]
-use crate::AuditEntry;
 use crate::listing::{self, AuditFilter};
 #[cfg(feature = "ui")]
 use crate::shown::{self, Choice, ShownEntry};
@@ -115,7 +113,7 @@ struct IndexPage {
 impl IndexPage {
     async fn of<U: AuditViewer>(
         viewer: &U,
-        found: CursorPaginator<AuditEntry>,
+        found: CursorPaginator<crate::AuditEntry>,
         filter: &AuditFilter,
     ) -> laravel::Result<Self> {
         let pages = Pages {

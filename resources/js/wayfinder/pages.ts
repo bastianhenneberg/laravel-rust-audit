@@ -5,8 +5,8 @@
  * Who made a change.
  *
  * There is no "unknown". A request in the `web` group is someone signed in or a guest, one in the `api` group a
- * guest until the code names a token's holder with [`act_as`], as [`mcp::attributed`](crate::mcp::attributed) does
- * for every MCP tool. A scheduled task is [`Schedule`](Actor::Schedule), a console command run by hand
+ * guest until the code names a token's holder with [`act_as`], as `mcp::attributed` does for every MCP tool. A
+ * scheduled task is [`Schedule`](Actor::Schedule), a console command run by hand
  * [`Console`](Actor::Console), and a job acts as the one who dispatched it. [`System`](Actor::System) is what is left:
  * the server or a queue worker on its own, such as a job nobody dispatched from a request, command or task.
  *

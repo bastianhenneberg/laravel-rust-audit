@@ -1,10 +1,11 @@
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vite-plus/test';
 
+import { type AuditQuery, type AuditShownEntry } from '@/wayfinder/pages';
+
 import Index from '../../pages/vendor/audit/Index';
 import { isolated } from '../../vendor/audit/format';
 import { type MessageKey, messages } from '../../vendor/audit/i18n';
-import { type AuditQuery, type AuditShownEntry } from '@/wayfinder/pages';
 import { entry, index, inLocale, Ui } from '../ui';
 
 const query: AuditQuery = { actor: null, subject: null, action: null, batch: null, from: null, to: null };
