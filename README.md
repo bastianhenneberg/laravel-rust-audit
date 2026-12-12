@@ -31,7 +31,7 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_audit::routes::<Us
 | Feature | Default | What it does |
 | --- | --- | --- |
 | `ui` | no | The pages, rendered with Inertia, their props typed in Rust for `wayfinder:generate`, and `laravel audit:ui`. Without it the same routes answer JSON. Brings `typescript` along. |
-| `mcp` | no | The log's tools for MCP clients, on [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.6, and `mcp::attributed`, which names a token's holder for every tool. |
+| `mcp` | no | The log's tools for MCP clients, on [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.7, and `mcp::attributed`, which names a token's holder for every tool. |
 | `typescript` | no | `ts_rs::TS` for the types the pages show, with an `Audit` prefix (`AuditActor`, `AuditEntry`, …). |
 
 ## 1. Install
@@ -369,6 +369,13 @@ Each tool asks `may_read_audit` before it reads its arguments and answers "not f
 ## Updating
 
 After `cargo update`, run `laravel audit:ui` with `ui`, so the pages in `resources/js` match the new version; `assert_ui_current` fails until you do.
+
+### From 0.6 to 0.7
+
+Raise this dependency to `0.7`, with `mcp` together with `laravel-rust-mcp-access` 0.7 and every other package of the
+application that runs on it (laravel-rust-authentication 0.13 and laravel-rust-monitor 0.7), and with `ui` run `laravel
+audit:ui`. Nothing else changes in the log; laravel-rust-mcp-access 0.7 says in its own notes what changes for the
+endpoint.
 
 ### From 0.5 to 0.6
 
