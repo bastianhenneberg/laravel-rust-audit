@@ -186,7 +186,7 @@ What isn't a model write, the application writes itself, with an action it decla
 use laravel_rust_audit::{Subject, audit};
 
 audit(MODULE_SWITCHED)
-    .on(Subject::named("module", "crm").labelled("CRM"))
+    .on(Subject::named("module", "crm").labeled("CRM"))
     .changed("active", false, true)
     .with("reason", "trial")
     .await?;
@@ -264,7 +264,7 @@ use laravel_rust_permissions::events::RoleUpdated;
 #[listener(at_dispatch)]
 pub async fn role_updated(event: Event<RoleUpdated>) -> laravel::Result<()> {
     audit(Action::UPDATED)
-        .on(Subject::named("role", event.role_id.to_string()).labelled(&event.after.name))
+        .on(Subject::named("role", event.role_id.to_string()).labeled(&event.after.name))
         .changed("name", &event.before.name, &event.after.name)
         .await
 }

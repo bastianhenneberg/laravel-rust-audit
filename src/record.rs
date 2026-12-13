@@ -24,7 +24,7 @@ use crate::entry::{self, FieldChange, Subject};
 /// pub const MODULE_SWITCHED: Action = Action::new("modules.switched");
 ///
 /// audit(MODULE_SWITCHED)
-///     .on(Subject::named("module", "crm").labelled("CRM"))
+///     .on(Subject::named("module", "crm").labeled("CRM"))
 ///     .changed("enabled", false, true)
 ///     .await?;
 /// ```

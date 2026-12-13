@@ -165,12 +165,12 @@ impl Subject {
     }
 
     /// Something that isn't a model the log watches, such as a module or a setting: `kind` in lower-case letters,
-    /// digits and `_`, and `key`, which is also its name until [`labelled`](Subject::labelled).
+    /// digits and `_`, and `key`, which is also its name until [`labeled`](Subject::labeled).
     ///
     /// ```
     /// use laravel_rust_audit::Subject;
     ///
-    /// let crm = Subject::named("module", "crm").labelled("CRM");
+    /// let crm = Subject::named("module", "crm").labeled("CRM");
     /// assert_eq!((crm.kind.as_str(), crm.key.as_str(), crm.label.as_str()), ("module", "crm", "CRM"));
     /// ```
     pub fn named(kind: &str, key: impl Into<String>) -> Self {
@@ -184,9 +184,16 @@ impl Subject {
 
     /// The same, shown as `label`.
     #[must_use]
-    pub fn labelled(mut self, label: impl Into<String>) -> Self {
+    pub fn labeled(mut self, label: impl Into<String>) -> Self {
         self.label = label.into();
         self
+    }
+
+    /// The same, shown as `label`: the earlier name of [`labeled`](Subject::labeled).
+    #[deprecated(since = "0.9.0", note = "use `labeled`")]
+    #[must_use]
+    pub fn labelled(self, label: impl Into<String>) -> Self {
+        self.labeled(label)
     }
 
     /// The subject as `kind:key`, the way the log's `subject` filter takes it.

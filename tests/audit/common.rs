@@ -223,7 +223,7 @@ async fn join() -> laravel::Result<StatusCode> {
 /// A setting that is no model, written to the log by hand.
 async fn switch_module() -> laravel::Result<StatusCode> {
     audit(MODULE_SWITCHED)
-        .on(Subject::named("module", "crm").labelled("CRM"))
+        .on(Subject::named("module", "crm").labeled("CRM"))
         .changed("active", false, true)
         .with("api_key", "sk-123")
         .with("reason", "trial")
