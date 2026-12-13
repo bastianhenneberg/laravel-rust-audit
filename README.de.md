@@ -403,8 +403,10 @@ Nach `cargo update` mit `ui` `laravel audit:ui` ausführen, damit die Seiten in 
 ### Von 0.8 auf 0.9
 
 Diese Abhängigkeit auf `0.9` heben, mit `mcp` zusammen mit `laravel-rust-mcp-access` 0.9 und jedem anderen Paket der
-Anwendung, das darauf läuft. Ein Datensatz heißt jetzt `labeled`, in US-Schreibung; der alte Name geht weiter, als veraltet markiert.
-`MenuItem` entsteht mit `MenuItem::new`. CHANGELOG.md nennt jeden Schritt.
+Anwendung, das darauf läuft. Eine Anwendung, die einige Konten vor den anderen verbirgt, ergänzt ihren `AuditViewer` um
+`hidden_in_audit`; bis dahin sieht ein Leser die Einträge über sie, wie bisher. Ein Datensatz heißt jetzt `labeled`, in
+US-Schreibung; der alte Name geht weiter, als veraltet markiert. `MenuItem` entsteht mit `MenuItem::new`. CHANGELOG.md
+nennt jeden Schritt.
 
 ### Von 0.7 auf 0.8
 
@@ -447,6 +449,7 @@ selben Schritt auf `0.4`. Das Protokoll hat eine eingebaute Aktion mehr, `read`:
 - **Sperren, keine Bedingungen.** `delete_many` und `update_many` sperren die Zeilen, die eine Abfrage trifft; eine währenddessen eingefügte Zeile, die passen würde, bleibt unverändert. Die Zeilen bleiben gesperrt, bis die ganze Änderung geschrieben ist, und ihre Schlüssel und Einträge bleiben bis dahin im Speicher: Teile die Abfrage bei vielen Tausend Datensätzen. Postgres sortiert die Zeilen, bevor es sie sperrt, also warten zwei Änderungen an denselben Zeilen aufeinander. MySQL und MariaDB sperren in der Reihenfolge des Index, den die Bedingung liest, also können sich zwei davon verklemmen; die, die die Datenbank beendet, läuft von vorn, bis zu dreimal insgesamt, und schlägt danach fehl. SQLite hat keine Zeilensperren: Dort schlägt eine Transaktion fehl, wenn sie schreibt, nachdem eine andere Verbindung ihre Zeilen geändert hat.
 - **Nur eine Transaktion macht es atomar.** In `db::transaction` bleibt ein Eintrag mit seiner Änderung oder wird mit ihr zurückgerollt. Außerhalb speichert das Framework die Änderung, bevor der Eintrag geschrieben wird; schlägt das Schreiben des Eintrags fehl, bleibt die Änderung ohne ihn, und der Aufrufer bekommt trotzdem den Fehler. Änderungen, die nachweisbar sein müssen, in eine Transaktion legen.
 - **Nur, was geschehen ist.** Abgelehnte Versuche werden nicht geschrieben; die stehen in den Logs des Frameworks und der Anwendung.
+- **Verborgene Konten werden über ihre Einträge verborgen, nicht über ihren Namen.** `hidden_in_audit` lässt die Einträge über ein verborgenes Konto und die, die es gemacht hat, weg. Ein Eintrag über etwas anderes, der eines in seiner Bezeichnung, seinen Änderungen oder seinem Kontext nennt, bleibt, und eine Massenänderung zählt die Datensätze der weggelassenen Einträge mit: Ein Leser sieht womöglich zwei Einträge einer Änderung von drei Datensätzen.
 - **Anmelden und Handeln in einer Anfrage.** Das Konto wird zu Beginn der Anfrage festgehalten; was eine Anfrage direkt nach dem Anmelden tut, zählt als das eines Gasts.
 - **Andere Zugänge nennen ihren Aufrufer selbst.** In der Gruppe `api` außerhalb von MCP kennt das Protokoll den Aufrufer eines Tokens erst, wenn der Code hinter dem Guard `act_as` aufruft; bis dahin nennt ein Eintrag einen Gast. Ein Befehl nennt sich genauso.
 

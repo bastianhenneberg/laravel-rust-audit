@@ -268,3 +268,39 @@ async fn the_list_narrows_to_one_change_of_many_records(app: Application) -> lar
 
     Ok(())
 }
+
+#[laravel::test(app = create_mcp)]
+async fn entries_about_a_hidden_account_are_not_there_in_the_tools(app: Application) -> laravel::Result<()> {
+    let ada = User::admin().await?;
+    let hal = User::hidden_admin().await?;
+    let about_hal: i64 = db::table("audit_entries")
+        .filter(db::col("subject_id").eq(hal.id.to_string()))
+        .value("id")
+        .await?
+        .unwrap_or_default();
+    assert!(about_hal > 0);
+
+    let ada_token = token(&ada).await?;
+    let listed = call(&app, &ada_token, "audit_entries_list", json!({})).await;
+    let labels: Vec<_> = listed["structuredContent"]["entries"]
+        .as_array()
+        .map_or_default(|entries| entries.iter().map(|entry| entry["subject"]["label"].clone()).collect());
+    assert_eq!(labels, [json!("Ada")], "{listed}");
+    let shown = call(&app, &ada_token, "audit_entry_show", json!({ "id": about_hal })).await;
+    assert_eq!(shown["isError"], json!(true), "{shown}");
+    assert_eq!(shown["content"][0]["text"], json!(NOT_FOUND));
+    let filtered = call(
+        &app,
+        &ada_token,
+        "audit_entries_list",
+        json!({ "subject": format!("user:{}", hal.id) }),
+    )
+    .await;
+    assert_eq!(filtered["structuredContent"]["entries"], json!([]));
+
+    let hal_token = token(&hal).await?;
+    let shown = call(&app, &hal_token, "audit_entry_show", json!({ "id": about_hal })).await;
+    assert_eq!(shown["isError"], json!(false), "{shown}");
+
+    Ok(())
+}

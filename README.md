@@ -399,8 +399,9 @@ After `cargo update`, run `laravel audit:ui` with `ui`, so the pages in `resourc
 ### From 0.8 to 0.9
 
 Raise this dependency to `0.9`, with `mcp` together with `laravel-rust-mcp-access` 0.9 and every other package of the
-application that runs on it. A subject is `labeled` now, in US spelling; the earlier name still works, deprecated. `MenuItem` is made with
-`MenuItem::new`. CHANGELOG.md lists every step.
+application that runs on it. An application that hides some accounts from the others adds `hidden_in_audit` to its
+`AuditViewer`; until then a reader sees the entries about them, as before. A subject is `labeled` now, in US spelling;
+the earlier name still works, deprecated. `MenuItem` is made with `MenuItem::new`. CHANGELOG.md lists every step.
 
 ### From 0.7 to 0.8
 
@@ -442,6 +443,7 @@ adds `audit.actions.read` to each language.
 - **A model on a connection of its own.** `delete_many` and `update_many` lock and change its rows in a transaction on that connection. The entries go to the log's connection, in a transaction of their own, as the change's last step before it commits: a failed write undoes the change, but the two don't commit as one, and should the change fail to commit after that, its entries stay.
 - **Locks, not predicates.** `delete_many` and `update_many` lock the rows a query matches; a row inserted meanwhile that would match isn't changed. The rows stay locked until the whole change is written, and their keys and entries stay in memory until then: for many thousands of records, split the query. Postgres sorts the rows before it locks them, so two changes on the same rows wait for each other. MySQL and MariaDB lock in the order of the index the condition reads, so two of them can deadlock; the one the database ends runs again, up to three times in all, and fails after that. SQLite has no row locks: there a transaction whose rows another connection changed fails when it writes.
 - **Only a transaction makes it atomic.** Inside `db::transaction` an entry is kept or rolled back with its change. Outside one the framework stores the change before the entry is written; should writing the entry fail, the change stays without it, and the caller still gets the error. Wrap writes that must be on record in a transaction.
+- **Hidden accounts are hidden by their entries, not by their name.** `hidden_in_audit` leaves out the entries about a hidden account and those it made. An entry about something else that names one in its label, its changes or its context stays, and a batch still counts the records of the entries left out: a reader may see two entries of a change of three records.
 - **Only what happened.** Refused attempts are not written; the framework's and your logs have those.
 - **Signing in and acting in one request.** The account is noted when the request starts, so what a request does right after signing someone in counts as a guest's.
 - **Other ways in name their caller themselves.** In the `api` group outside MCP, the log knows a token's caller only once the code behind the guard calls `act_as`; until then an entry names a guest. A command names itself the same way.

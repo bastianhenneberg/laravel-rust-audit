@@ -3,6 +3,17 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.9.1 – 2026-12-13
+
+### Documentation
+
+- The README says under "Limitations" what `hidden_in_audit` doesn't hide: an entry about something else that names a
+  hidden account, and the count of a batch's records. Its notes for 0.9 name `hidden_in_audit`.
+
+### Tests
+
+- The MCP tools leave out the entries about a hidden account, as the pages do.
+
 ## 0.9.0 – 2026-12-13
 
 An application can hide the entries about accounts it hides from a reader, a subject is `labeled` in US spelling, and

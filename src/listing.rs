@@ -199,6 +199,8 @@ fn not_about(hidden: &[Subject]) -> Condition {
         let about =
             AuditRecord::subject_type.eq(subject.kind.clone()) & AuditRecord::subject_id.eq(subject.key.clone());
         let made_by = match subject.key.parse::<i64>() {
+            // The table's check keeps an id with every account, so `is_not_null` changes no answer; it keeps a
+            // missing id from turning `NOT (...)` into NULL, which would hide the entry.
             Ok(id) => {
                 AuditRecord::actor_type.eq(subject.kind.clone())
                     & AuditRecord::actor_id.is_not_null()
