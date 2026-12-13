@@ -109,7 +109,6 @@ impl<U> AuditServiceProvider<U> {
         let kind = M::META.morph;
         self.with_values
             .extend(M::audited().with_values().map(|column| (kind, column)));
-        self.settings.kinds.insert(M::META.morph);
         self.watched.push((M::META.morph, record::watch::<M>));
         self
     }

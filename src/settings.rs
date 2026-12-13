@@ -19,7 +19,6 @@ pub(crate) struct Settings {
     pub(crate) prune_at: String,
     pub(crate) keeps_ip: bool,
     pub(crate) actions: BTreeSet<Action>,
-    pub(crate) kinds: BTreeSet<&'static str>,
     pub(crate) secret_names: SecretNames,
 }
 
@@ -30,7 +29,6 @@ impl Default for Settings {
             prune_at: "03:23".to_owned(),
             keeps_ip: true,
             actions: Action::BUILT_IN.iter().copied().collect(),
-            kinds: BTreeSet::new(),
             secret_names: SecretNames::default(),
         }
     }
