@@ -3,6 +3,17 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.9.2 – 2026-12-13
+
+### Upgrading
+
+1. With `ui`, run `laravel audit:ui`: the fix is in the page files the command writes into the application.
+
+### Fixed
+
+- The pages look up their texts only in the languages the package has: a locale named like a property of every
+  object, such as `constructor`, falls back to English instead of breaking the page.
+
 ## 0.9.1 – 2026-12-13
 
 ### Documentation

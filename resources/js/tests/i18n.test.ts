@@ -29,6 +29,14 @@ describe('the translation', () => {
         expect(translationIn('').locale).toBe('en');
     });
 
+    it('falls back to English for a language that is a name of every object', () => {
+        for (const locale of ['constructor', '__proto__', 'toString']) {
+            expect(translationIn(locale).t('audit.actor.token', { name: 'Ada', token: 'CI' })).toBe(
+                'Ada with token “CI”',
+            );
+        }
+    });
+
     it('replaces each placeholder by its whole name', () => {
         const { t } = translationIn('en', { audit: { actor: { token: ':name with :token, :tokens so far' } } });
 
