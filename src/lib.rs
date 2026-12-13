@@ -203,10 +203,7 @@ impl<U: AuditViewer> ServiceProvider for AuditServiceProvider<U> {
     }
 
     fn boot(&self, _: &Container) -> impl Future<Output = laravel::Result<()>> + Send {
-        std::future::ready(
-            self.fault()
-                .map_or(Ok(()), |fault| Err(laravel::abort_with(500, fault))),
-        )
+        std::future::ready(self.fault().map_or(Ok(()), |fault| Err(laravel::Error::msg(fault))))
     }
 }
 

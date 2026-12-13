@@ -397,13 +397,12 @@ impl Written {
     async fn now<'a>(action: Action, subjects: impl IntoIterator<Item = &'a Subject>) -> laravel::Result<Option<Self>> {
         let settings = laravel::resolve::<Settings>().await?;
         if !settings.knows(action) {
-            return Err(laravel::abort_with(
-                500,
-                format!("the audit action `{action}` isn't declared; add it to `AuditServiceProvider::actions`"),
-            ));
+            return Err(laravel::Error::msg(format!(
+                "the audit action `{action}` isn't declared; add it to `AuditServiceProvider::actions`"
+            )));
         }
         if let Some(fault) = subjects.into_iter().find_map(Subject::fault) {
-            return Err(laravel::abort_with(500, fault));
+            return Err(laravel::Error::msg(fault));
         }
 
         if !crate::is_active().await? {

@@ -2,20 +2,9 @@
 
 use laravel::feature::Feature;
 use laravel::prelude::*;
-use serde::Serialize;
+pub use laravel_rust_support::MenuItem;
 
 use crate::AuditViewer;
-
-/// A page of the package an application may list in its menu.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct MenuItem {
-    /// The key of its name in the package's wording, `audit.title`.
-    pub label: &'static str,
-    /// Where it is, as the application mounted [`routes`](crate::routes).
-    pub href: String,
-    /// The stored name of the flag that switches the log, `audit`.
-    pub flag: &'static str,
-}
 
 /// The pages of the package for viewers of type `U`, in menu order: the log's entries.
 ///
@@ -30,9 +19,9 @@ pub async fn menu<U: AuditViewer>() -> laravel::Result<Vec<MenuItem>> {
         return Ok(Vec::new());
     }
 
-    Ok(vec![MenuItem {
-        label: "audit.title",
-        href: route!(crate::http::index::<U>)?,
-        flag: <crate::switch::switched_on as Feature>::NAME,
-    }])
+    Ok(vec![MenuItem::new(
+        "audit.title",
+        route!(crate::http::index::<U>)?,
+        <crate::switch::switched_on as Feature>::NAME,
+    )])
 }
