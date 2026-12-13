@@ -26,6 +26,7 @@
 //!     );
 //! });
 //! ```
+#![cfg_attr(docsrs, feature(doc_cfg))]
 #![warn(
     missing_docs,
     missing_debug_implementations,
@@ -251,3 +252,7 @@ pub fn routes<U: AuditViewer>(route: &mut Router) {
             route.get("/{audit_entry}", http::show::<U>);
         });
 }
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

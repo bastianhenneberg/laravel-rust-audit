@@ -52,7 +52,7 @@ async fn switch(on: bool) -> laravel::Result<()> {
             .on(Subject::named("feature", <switched_on as feature::Feature>::NAME))
             .changed("active", was, on)
     };
-    // The entry is written while the log is on: before switching it off, after switching it on...
+    // The entry is written while the log is on: before switching it off, after switching it on.
     if on {
         feature::activate(switched_on).await?;
         switched().await

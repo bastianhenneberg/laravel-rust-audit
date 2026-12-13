@@ -270,7 +270,7 @@ async fn many_records_take_a_few_statements_a_round_not_one_each(_app: Applicati
     let deleted = delete_many(User::query().filter(User::is_admin.eq(false))).await?;
 
     assert_eq!(deleted, 1201);
-    // Begin, the keys, three rounds of reading, deleting and writing the entries, commit...
+    // Begin, the keys, three rounds of reading, deleting and writing the entries, commit.
     assert_eq!(queries.load(std::sync::atomic::Ordering::SeqCst), 1 + 1 + 3 * 3 + 1);
     let filter = AuditFilter {
         action: Some("deleted".to_owned()),

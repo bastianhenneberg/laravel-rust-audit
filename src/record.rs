@@ -185,7 +185,7 @@ pub(crate) fn watch<M: Auditable>(events: &mut Dispatcher) {
         let changes = columns.updated(&event.model, &event.changes);
         let subject = Subject::of(&event.model);
         async move {
-            // A change only to columns the log doesn't record, such as `updated_at`, is no entry...
+            // A change only to columns the log doesn't record, such as `updated_at`, is no entry.
             if changes.is_empty() {
                 return Ok(());
             }

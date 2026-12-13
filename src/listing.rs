@@ -107,7 +107,8 @@ impl AuditFilter {
         if let Some(batch) = self.batch() {
             conditions.push(AuditRecord::batch_id.eq(batch));
         }
-        // A day beyond the last moment a timestamp holds: nothing happened from then on, and everything up to then...
+        // A day beyond the last moment a timestamp holds: nothing happened from then on, and everything up to then, so
+        // such a `from` matches no entry and such a `to` every one.
         if let Some(from) = self.from {
             conditions.push(match start_of(from) {
                 Some(start) => AuditRecord::occurred_at.ge(start),

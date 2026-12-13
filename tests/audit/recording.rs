@@ -350,7 +350,7 @@ async fn an_application_writes_its_own_actions_without_secrets(app: Application)
 
 #[laravel::test(app = common::create)]
 async fn secrets_are_masked_on_every_way_in(_app: Application) -> laravel::Result<()> {
-    // Before it is written, an entry shows the names it holds, never their values...
+    // Before it is written, an entry shows the names it holds, never their values.
     let pending = audit(MODULE_SWITCHED)
         .on(Subject::named("module", "crm"))
         .changed("password", "old-secret", "new-secret")
