@@ -92,7 +92,7 @@ pub fn audit_deleted_many<M: Auditable>(models: &[M]) -> PendingBatch {
         action: Action::DELETED,
         entries: models
             .iter()
-            .map(|model| (Subject::of(model), changes(audited.deleted(model))))
+            .map(|model| (Subject::of(model), FieldChange::all(audited.deleted(model))))
             .collect(),
         context: Map::new(),
     }
@@ -143,7 +143,7 @@ impl<M: Auditable> IntoFuture for DeleteMany<M> {
                         entries.extend(
                             records
                                 .iter()
-                                .map(|record| (Subject::of(record), changes(audited.deleted(record)))),
+                                .map(|record| (Subject::of(record), FieldChange::all(audited.deleted(record)))),
                         );
                     }
                     write_entries::<M>(Action::DELETED, entries, &context).await?;
@@ -225,7 +225,7 @@ where
 
                         entries.extend(after.iter().filter_map(|record| {
                             let was = before.remove(M::META.key.get(record))?;
-                            let mut changed = changes(audited.compared(&was, record));
+                            let mut changed = FieldChange::all(audited.compared(&was, record));
                             changed.extend(masked.iter().map(|column| FieldChange::of(column, Recorded::Masked)));
                             (!changed.is_empty()).then(|| (Subject::of(record), changed))
                         }));
@@ -363,13 +363,6 @@ fn note_condition<M>(context: &mut Map<String, Value>, query: &Builder<M>) -> la
 
 /// The name under which an entry of a change by query keeps the query.
 const CONDITION: &str = "condition";
-
-fn changes(recorded: Vec<(&'static str, Recorded)>) -> Vec<FieldChange> {
-    recorded
-        .into_iter()
-        .map(|(field, recorded)| FieldChange::of(field, recorded))
-        .collect()
-}
 
 fn insert(context: &mut Map<String, Value>, name: &str, value: impl Serialize) {
     context.insert(name.to_owned(), serde_json::to_value(value).unwrap_or(Value::Null));

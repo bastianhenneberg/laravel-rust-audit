@@ -1,7 +1,7 @@
 //! An entry of the log: the row it is stored in, and the shape it is read in.
 
 use laravel::db::Json;
-use laravel::model::{create, model, row};
+use laravel::model::{model, row};
 use laravel::time::Timestamp;
 use laravel_rust_support::SecretNames;
 use serde::Serialize;
@@ -283,6 +283,14 @@ impl FieldChange {
         }
     }
 
+    /// The changes of a model as its fields recorded them.
+    pub(crate) fn all(recorded: Vec<(&'static str, Recorded)>) -> Vec<Self> {
+        recorded
+            .into_iter()
+            .map(|(field, recorded)| Self::of(field, recorded))
+            .collect()
+    }
+
     pub(crate) fn of(field: &str, recorded: Recorded) -> Self {
         match recorded {
             Recorded::Set { old, new } => Self {
@@ -311,27 +319,9 @@ pub(crate) async fn write(
     let Some(written) = Written::now(action, [&subject]).await? else {
         return Ok(());
     };
-    let changes = written.kept(changes);
     let context = written.context(&context);
 
-    create!(AuditRecord {
-        occurred_at: written.occurred_at,
-        action: action.name().to_owned(),
-        subject_type: subject.kind,
-        subject_id: subject.key,
-        subject_label: stored::label(&subject.label),
-        actor_type: written.actor_type,
-        actor_id: written.actor_id,
-        actor_label: written.actor_label,
-        token_id: written.token_id,
-        token_name: written.token_name,
-        changes: changes,
-        context: context,
-        request_id: written.request_id,
-        ip: written.ip,
-    })
-    .quietly()
-    .await?;
+    AuditRecord::insert([written.entry(action, subject, changes, context, None)]).await?;
 
     Ok(())
 }
@@ -350,29 +340,11 @@ pub(crate) async fn write_batch(
     let Some(written) = Written::now(action, entries.iter().map(|(subject, _)| subject)).await? else {
         return Ok(());
     };
-    let batch_size = i64::try_from(batch.records).unwrap_or(i64::MAX);
     let context = written.context(context);
 
-    let rows = entries.into_iter().map(|(subject, changes)| {
-        row!(AuditRecord {
-            occurred_at: written.occurred_at,
-            action: action.name().to_owned(),
-            subject_type: subject.kind,
-            subject_id: subject.key,
-            subject_label: stored::label(&subject.label),
-            actor_type: written.actor_type.clone(),
-            actor_id: written.actor_id,
-            actor_label: written.actor_label.clone(),
-            token_id: written.token_id,
-            token_name: written.token_name.clone(),
-            changes: written.kept(changes),
-            context: context.clone(),
-            request_id: written.request_id.clone(),
-            ip: written.ip.clone(),
-            batch_id: Some(batch.id.clone()),
-            batch_size: Some(batch_size),
-        })
-    });
+    let rows = entries
+        .into_iter()
+        .map(|(subject, changes)| written.entry(action, subject, changes, context.clone(), Some(batch)));
     AuditRecord::insert(rows).await?;
 
     Ok(())
@@ -473,5 +445,34 @@ impl Written {
     /// `context` as an entry keeps it; none when it says nothing.
     fn context(&self, context: &Map<String, Value>) -> Option<Json<Map<String, Value>>> {
         (!context.is_empty()).then(|| Json(stored::context(context, &self.secret_names)))
+    }
+
+    /// The entry for `action` on `subject`, by whoever acts now, as part of `batch` if there is one.
+    fn entry(
+        &self,
+        action: Action,
+        subject: Subject,
+        changes: Vec<FieldChange>,
+        context: Option<Json<Map<String, Value>>>,
+        batch: Option<&Batch>,
+    ) -> AuditRecordRow {
+        row!(AuditRecord {
+            occurred_at: self.occurred_at,
+            action: action.name().to_owned(),
+            subject_type: subject.kind,
+            subject_id: subject.key,
+            subject_label: stored::label(&subject.label),
+            actor_type: self.actor_type.clone(),
+            actor_id: self.actor_id,
+            actor_label: self.actor_label.clone(),
+            token_id: self.token_id,
+            token_name: self.token_name.clone(),
+            changes: self.kept(changes),
+            context: context,
+            request_id: self.request_id.clone(),
+            ip: self.ip.clone(),
+            batch_id: batch.map(|batch| batch.id.clone()),
+            batch_size: batch.map(|batch| i64::try_from(batch.records).unwrap_or(i64::MAX)),
+        })
     }
 }

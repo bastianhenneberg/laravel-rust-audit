@@ -122,10 +122,7 @@ impl PendingEntry {
         Self {
             action,
             subject: Subject::of(model),
-            changes: changes
-                .into_iter()
-                .map(|(field, recorded)| FieldChange::of(field, recorded))
-                .collect(),
+            changes: FieldChange::all(changes),
             context: Map::new(),
         }
     }
@@ -208,9 +205,5 @@ fn written(
     subject: Subject,
     changes: Vec<(&'static str, Recorded)>,
 ) -> impl Future<Output = laravel::Result<()>> + Send {
-    let changes = changes
-        .into_iter()
-        .map(|(field, recorded)| FieldChange::of(field, recorded))
-        .collect();
-    entry::write(action, subject, changes, Map::new())
+    entry::write(action, subject, FieldChange::all(changes), Map::new())
 }
