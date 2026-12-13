@@ -96,6 +96,49 @@ async fn the_entries_are_answered_as_json_newest_first(app: Application) -> lara
     Ok(())
 }
 
+#[laravel::test(app = common::create)]
+async fn entries_about_or_by_a_hidden_account_are_not_there_for_the_others(app: Application) -> laravel::Result<()> {
+    let ada = User::admin().await?;
+    let hal = User::hidden_admin().await?;
+    User::member().await?;
+    app.post("/modules").acting_as(&hal).await.assert_no_content();
+    let by_hal: i64 = db::table("audit_entries")
+        .filter(db::col("actor_id").eq(hal.id))
+        .value("id")
+        .await?
+        .unwrap_or_default();
+
+    let listed = |viewer: &User| {
+        let request = app
+            .get("/admin/audit")
+            .acting_as(viewer)
+            .header("accept", "application/json");
+        async move {
+            let page = request.await.assert_ok().json();
+            page["data"].as_array().map_or_default(|entries| {
+                entries
+                    .iter()
+                    .map(|entry| entry["subject"]["label"].as_str().unwrap_or_default().to_owned())
+                    .collect::<Vec<_>>()
+            })
+        }
+    };
+    assert_eq!(listed(&ada).await, ["Bob", "Ada"]);
+    assert_eq!(listed(&hal).await, ["CRM", "Bob", "Hal", "Ada"]);
+    app.get(format!("/admin/audit/{by_hal}"))
+        .acting_as(&ada)
+        .header("accept", "application/json")
+        .await
+        .assert_not_found();
+    app.get(format!("/admin/audit/{by_hal}"))
+        .acting_as(&hal)
+        .header("accept", "application/json")
+        .await
+        .assert_ok();
+
+    Ok(())
+}
+
 // No action, kind or key holds a control character, and the database refuses a NUL: such a filter is left out as one
 // that doesn't parse, rather than ending in an error.
 #[laravel::test(app = common::create)]

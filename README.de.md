@@ -131,6 +131,17 @@ impl AuditViewer for User {
 }
 ```
 
+Eine Anwendung, die manche Konten vor den anderen verbirgt, etwa ihre Super-Admins, sagt das mit `hidden_in_audit`: Ein Eintrag über eines von ihnen, oder einer, den ein Konto unter ihnen geschrieben hat, fehlt diesem Leser in der Liste, auf der Seite des Eintrags und in den Werkzeugen, als gäbe es ihn nicht. Das Protokoll fragt das in jedem davon einmal; ohne die Methode ist nichts verborgen.
+
+```rust,ignore
+fn hidden_in_audit(&self) -> impl Future<Output = laravel::Result<Vec<Subject>>> + Send {
+    async move {
+        let hidden = User::query().filter(User::is_super_admin.eq(true) & User::id.ne(self.id)).get().await?;
+        Ok(hidden.iter().map(Subject::of).collect())
+    }
+}
+```
+
 `translate` gibt eine Aktion, eine Art von Datensatz, eine Spalte oder die Beschreibung eines Werkzeugs in der Sprache des Lesers, unter den Schlüsseln `audit.actions.<aktion>`, `audit.kinds.<art>`, `audit.fields.<art>.<feld>` und `audit.mcp.<werkzeug>`. Ohne schreibt das Protokoll die Namen auf Englisch aus: aus `is_super_admin` wird `Is super admin`.
 
 Zwei weitere Begriffe lassen einen Eintrag Schlüssel statt Wörter speichern, damit jeder Leser sie in seiner Sprache liest, und in den Wörtern von heute:

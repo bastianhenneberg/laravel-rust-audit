@@ -7,7 +7,7 @@ use laravel::time::Timestamp;
 use laravel::time::civil::Date;
 use serde::Serialize;
 
-use crate::entry::{AuditEntry, AuditRecord, NO_ACCOUNT};
+use crate::entry::{AuditEntry, AuditRecord, NO_ACCOUNT, Subject};
 use crate::viewer::{AuditViewer, allowed};
 
 /// How many entries a page lists.
@@ -150,9 +150,10 @@ pub(crate) struct Understood {
 /// `404` when `viewer` may not read the log, and when the database fails.
 pub async fn list(viewer: &impl AuditViewer, filter: &AuditFilter) -> laravel::Result<CursorPaginator<AuditEntry>> {
     allowed(viewer).await?;
+    let hidden = viewer.hidden_in_audit().await?;
 
     let found = AuditRecord::query()
-        .filter(filter.condition())
+        .filter(filter.condition() & not_about(&hidden))
         .order_by(AuditRecord::occurred_at.desc())
         .order_by(AuditRecord::id.desc())
         .cursor_paginate(PER_PAGE)
@@ -180,10 +181,32 @@ pub(crate) async fn newest(filter: &AuditFilter, limit: u64) -> laravel::Result<
 /// `404` when `viewer` may not read the log, or there is no such entry; and when the database fails.
 pub async fn find(viewer: &impl AuditViewer, id: i64) -> laravel::Result<AuditEntry> {
     allowed(viewer).await?;
+    let hidden = viewer.hidden_in_audit().await?;
 
-    let record = AuditRecord::query().find(id).await?.or_abort(404)?;
+    let record = AuditRecord::query()
+        .filter(AuditRecord::id.eq(id) & not_about(&hidden))
+        .first()
+        .await?
+        .or_abort(404)?;
 
     Ok(record.into())
+}
+
+/// Leaves out the entries about any of `hidden`, and those an account among them made.
+fn not_about(hidden: &[Subject]) -> Condition {
+    db::all(hidden.iter().map(|subject| {
+        let about =
+            AuditRecord::subject_type.eq(subject.kind.clone()) & AuditRecord::subject_id.eq(subject.key.clone());
+        let made_by = match subject.key.parse::<i64>() {
+            Ok(id) => {
+                AuditRecord::actor_type.eq(subject.kind.clone())
+                    & AuditRecord::actor_id.is_not_null()
+                    & AuditRecord::actor_id.eq(id)
+            }
+            Err(_) => db::any(Vec::<Condition>::new()),
+        };
+        !(about | made_by)
+    }))
 }
 
 /// The first moment of `day`, in UTC like every time the log keeps; none for a day beyond the last moment a timestamp

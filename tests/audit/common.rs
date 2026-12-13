@@ -59,6 +59,18 @@ impl AuditViewer for User {
         std::future::ready(Ok(self.is_admin))
     }
 
+    /// Accounts noted as hidden are hidden from everyone but themselves.
+    fn hidden_in_audit(&self) -> impl Future<Output = laravel::Result<Vec<Subject>>> + Send {
+        let id = self.id;
+        async move {
+            let hidden = User::query()
+                .filter(User::note.eq("hidden") & User::id.ne(id))
+                .get()
+                .await?;
+            Ok(hidden.iter().map(Subject::of).collect())
+        }
+    }
+
     /// A value stored as a key and a name of the context, said in words; the rest as the log says it in English.
     fn translate(&self, term: AuditTerm<'_>) -> String {
         match term {
@@ -76,6 +88,18 @@ impl User {
             email: "ada@example.com",
             password: "secret",
             is_admin: true
+        })
+        .await
+    }
+
+    /// An administrator the others don't see.
+    pub async fn hidden_admin() -> laravel::Result<Self> {
+        create!(User {
+            name: "Hal",
+            email: "hal@example.com",
+            password: "secret",
+            is_admin: true,
+            note: "hidden"
         })
         .await
     }

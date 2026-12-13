@@ -2,7 +2,7 @@
 
 use laravel::auth::Authenticatable;
 
-use crate::Auditable;
+use crate::{Auditable, Subject};
 
 /// The application's user, whom the log asks whether they may read it, and in whose language it names actions, kinds
 /// of records and columns.
@@ -28,6 +28,23 @@ pub trait AuditViewer: Auditable + Authenticatable<Id = i64> {
     /// Whether they may read the log. Asked first on every page, function and tool, so that losing it takes effect at
     /// once; to someone who may not, the log isn't there.
     fn may_read_audit(&self) -> impl Future<Output = laravel::Result<bool>> + Send;
+
+    /// The accounts and records whose entries they don't see, such as accounts the application hides from everyone
+    /// but themselves: an entry about one of them, or one an account among them made, is left out of every list,
+    /// page and tool of the log for them, as if it weren't there. Asked once on each of them; none unless the
+    /// application says.
+    ///
+    /// ```ignore
+    /// fn hidden_in_audit(&self) -> impl Future<Output = laravel::Result<Vec<Subject>>> + Send {
+    ///     async move {
+    ///         let hidden = User::query().filter(User::is_super_admin.eq(true) & User::id.ne(self.id)).get().await?;
+    ///         Ok(hidden.iter().map(Subject::of).collect())
+    ///     }
+    /// }
+    /// ```
+    fn hidden_in_audit(&self) -> impl Future<Output = laravel::Result<Vec<Subject>>> + Send {
+        std::future::ready(Ok(Vec::new()))
+    }
 
     /// A word of the log in their language: translate [`AuditTerm::key`], or keep [`AuditTerm::english`].
     fn translate(&self, term: AuditTerm<'_>) -> String {

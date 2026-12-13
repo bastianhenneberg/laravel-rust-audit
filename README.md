@@ -131,6 +131,17 @@ impl AuditViewer for User {
 }
 ```
 
+An application that hides some accounts from the others, such as its super admins, says so with `hidden_in_audit`: an entry about one of them, or one an account among them made, is left out of the list, the entry's page and the tools for this reader, as if it weren't there. The log asks it once on each of them; without it nothing is hidden.
+
+```rust,ignore
+fn hidden_in_audit(&self) -> impl Future<Output = laravel::Result<Vec<Subject>>> + Send {
+    async move {
+        let hidden = User::query().filter(User::is_super_admin.eq(true) & User::id.ne(self.id)).get().await?;
+        Ok(hidden.iter().map(Subject::of).collect())
+    }
+}
+```
+
 `translate` gives an action, a kind of record, a column or a tool's description in the reader's language, under the keys `audit.actions.<action>`, `audit.kinds.<kind>`, `audit.fields.<kind>.<field>` and `audit.mcp.<tool>`. Without it the log spells out the names in English: `is_super_admin` becomes `Is super admin`.
 
 Two more terms let an entry keep keys rather than words, so that each reader reads them in their own language, and in the words of today:

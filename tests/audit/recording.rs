@@ -568,14 +568,17 @@ async fn a_read_names_who_read_which_record_and_why_never_what_it_holds(_app: Ap
 }
 
 #[test]
-#[expect(deprecated, reason = "the earlier name stays until the next minor and must still label")]
+#[expect(
+    deprecated,
+    reason = "the earlier name stays until the next minor and must still label"
+)]
 fn the_earlier_name_labels_as_labeled_does() {
-    let labeled = Subject::named("module", "crm").labeled("CRM");
-    let labelled = Subject::named("module", "crm").labelled("CRM");
+    let current = Subject::named("module", "crm").labeled("CRM");
+    let earlier = Subject::named("module", "crm").labelled("CRM");
 
-    assert_eq!(labelled.label, "CRM");
+    assert_eq!(earlier.label, "CRM");
     assert_eq!(
-        (labelled.kind, labelled.key, labelled.label),
-        (labeled.kind, labeled.key, labeled.label)
+        (earlier.kind, earlier.key, earlier.label),
+        (current.kind, current.key, current.label)
     );
 }
