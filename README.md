@@ -14,7 +14,7 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_audit::routes::<Us
 ```
 
 - **Every watched write, with its transaction.** Creating, updating and deleting a model you name writes an entry inside the transaction that makes the change, so inside `db::transaction` a change and its entry are kept or rolled back together. Wrap writes that must be on record in one (see [Limitations](#limitations)).
-- **Only the columns you name.** A model lists the columns that count, by its typed columns, so a misspelt column doesn't compile and a column added later stays out until someone names it. A password goes in as masked: the log keeps that it changed, never what it holds. A column whose name looks like a secret but is recorded with its values keeps the application from starting.
+- **Only the columns you name.** A model lists the columns that count, by its typed columns, so a misspelled column doesn't compile and a column added later stays out until someone names it. A password goes in as masked: the log keeps that it changed, never what it holds. A column whose name looks like a secret but is recorded with its values keeps the application from starting.
 - **Who, not just what.** An entry names the signed-in account, a token and its holder, a guest, the console, a scheduled task or the system, by the name they had then, with the request's ID and address.
 - **Your own actions too.** What isn't a model write, such as switching a module on, the application writes with `audit(action)`, its actions declared once and checked when it boots.
 - **Kept for a limited time.** 365 days unless you choose otherwise, deleted daily in batches.
@@ -31,7 +31,7 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_audit::routes::<Us
 | Feature | Default | What it does |
 | --- | --- | --- |
 | `ui` | no | The pages, rendered with Inertia, their props typed in Rust for `wayfinder:generate`, and `laravel audit:ui`. Without it the same routes answer JSON. Brings `typescript` along. |
-| `mcp` | no | The log's tools for MCP clients, on [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.8, and `mcp::attributed`, which names a token's holder for every tool. |
+| `mcp` | no | The log's tools for MCP clients, on [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.9, and `mcp::attributed`, which names a token's holder for every tool. |
 | `typescript` | no | `ts_rs::TS` for the types the pages show, with an `Audit` prefix (`AuditActor`, `AuditEntry`, …). |
 
 ## 1. Install
@@ -86,31 +86,9 @@ laravel migrate
 
 This creates `audit_entries`.
 
-## 4. Say what counts and who may read
+## 4. Connect users
 
-Implement `Auditable` for each model the log watches: the name it shows for a record, and the columns it records.
-
-```rust,ignore
-use laravel_rust_audit::{Auditable, Audited};
-
-impl Auditable for User {
-    fn audit_label(&self) -> String {
-        self.name.clone()
-    }
-
-    fn audited() -> Audited<Self> {
-        Audited::columns()
-            .column(User::name)
-            .column(User::email)
-            .column(User::is_super_admin)
-            .masked(User::password)
-    }
-}
-```
-
-A column with its values must hold a type that serializes; a secret such as the framework's `PasswordHash` doesn't, and goes in with `masked`. The log names a model by its morph name (`#[model(morph = "...")]`, by default the struct's name in snake case) and its key.
-
-Implement `AuditViewer` for your user type. The log asks it first on every page, function and tool, so that losing the right takes effect at once:
+Implement `AuditViewer` for your user type. The log asks it first on every page, function and tool, so that losing the right takes effect at once. It takes a user whose id is an `i64` (`Authenticatable<Id = i64>`), as the entries store it: an application from `laravel new --rust` has `u64` ids, which PostgreSQL can't store unsigned anyway, so give the model `i64`:
 
 ```rust,ignore
 use laravel_rust_audit::{AuditTerm, AuditViewer};
@@ -164,7 +142,31 @@ Two more terms let an entry keep keys rather than words, so that each reader rea
 
 The pages show a point in time stored as a value, such as an expiry, as they show when the entry was written: in the reader's language and time zone.
 
-## 5. Mount the pages
+## 5. What only your application knows
+
+Implement `Auditable` for each model the log watches: the name it shows for a record, and the columns it records.
+
+```rust,ignore
+use laravel_rust_audit::{Auditable, Audited};
+
+impl Auditable for User {
+    fn audit_label(&self) -> String {
+        self.name.clone()
+    }
+
+    fn audited() -> Audited<Self> {
+        Audited::columns()
+            .column(User::name)
+            .column(User::email)
+            .column(User::is_super_admin)
+            .masked(User::password)
+    }
+}
+```
+
+A column with its values must hold a type that serializes; a secret such as the framework's `PasswordHash` doesn't, and goes in with `masked`. The log names a model by its morph name (`#[model(morph = "...")]`, by default the struct's name in snake case) and its key.
+
+Where the pages go, and behind which prefix, is yours to choose:
 
 ```rust,ignore
 routing.web(|route| {
@@ -176,7 +178,7 @@ Under the prefix you choose come `/audit` (the entries, newest first, 50 to a pa
 
 The list narrows down by query: `subject=user:5` (one record), `actor=user:5`, or `guest`, `console`, `schedule` or `system` as `actor` (who acted), `action=updated`, `batch` (the entries of one change of many records, by its id), and `from` and `to` (days, `to` included). What doesn't parse is left out, and shown as such. It pages with a cursor, `next_page_url` and `previous_page_url`, so a page stays as fast on the millionth entry as on the first.
 
-## 6. The switch
+## 6. Switch it on
 
 The log is on once installed. The feature flag `audit` switches it off for the whole installation:
 
@@ -368,18 +370,37 @@ tools.extend(laravel_rust_audit::mcp::tools::<User>(Area::Admin));
 
 Each tool asks `may_read_audit` before it reads its arguments and answers "not found" to anyone who may not read. `audit_entries_list` takes the filters of the page and answers `entries`, `next` (the `cursor` of the following page), `query` and `actions`; `audit_entry_show` takes an `id`. The tools' descriptions are `AuditTerm::Tool` terms, which `AuditHolder::describe` translates, by default through the person's `translate`; override it to describe them to a service account in its language too.
 
+## The routes
+
+| Method | Path | With `ui` | As JSON |
+| --- | --- | --- | --- |
+| GET | `/audit` | the entries, newest first | the entries with their filters and cursor |
+| GET | `/audit/{audit_entry}` | one entry with its changes | the entry |
+
+`routes` mounts both. A client that asks for JSON (`Accept: application/json`) always gets JSON.
+
 ## Console
 
 | Command | What it does |
 | --- | --- |
-| `audit:list` | Lists the newest entries; `--subject`, `--actor`, `--action` and `--limit` (25) narrow it down. |
+| `audit:list` | Lists the newest entries; `--subject`, `--actor`, `--action`, `--batch` and `--limit` (25) narrow it down. |
 | `audit:enable`, `audit:disable` | Switches the log on or off for the whole installation: off, nothing is recorded and the pages and tools are gone. |
 | `audit:prune` | Deletes entries older than the log keeps, in batches. Scheduled daily by the package. |
 | `audit:ui` | Writes the pages into `resources/js` (with `ui`). |
 
+## Without Inertia
+
+Leave the `ui` feature off: the same routes answer JSON for pages of your own (see [The routes](#the-routes)), and `laravel_rust_audit::list` and `find` return the entries as typed values, each asking `may_read_audit` and `hidden_in_audit` first. With `typescript` their types come as TypeScript too.
+
 ## Updating
 
-After `cargo update`, run `laravel audit:ui` with `ui`, so the pages in `resources/js` match the new version; `assert_ui_current` fails until you do.
+After `cargo update`, run `laravel audit:ui` with `ui`, so the pages in `resources/js` match the new version; `assert_ui_current` fails until you do. A new minor version says under "Upgrading" in CHANGELOG.md what to change.
+
+### From 0.8 to 0.9
+
+Raise this dependency to `0.9`, with `mcp` together with `laravel-rust-mcp-access` 0.9 and every other package of the
+application that runs on it. A subject is `labeled` now, in US spelling; the earlier name still works, deprecated. `MenuItem` is made with
+`MenuItem::new`. CHANGELOG.md lists every step.
 
 ### From 0.7 to 0.8
 

@@ -3,6 +3,50 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.9.0 – 2026-12-13
+
+An application can hide the entries about accounts it hides from a reader, a subject is `labeled` in US spelling, and
+the feature `mcp` runs on laravel-rust-mcp-access 0.9.
+
+### Upgrading
+
+1. Raise this dependency to `0.9`, and with `mcp` laravel-rust-mcp-access to `0.9` in the same step, together with every
+   other package of the application that runs on it, in its version for laravel-rust-mcp-access 0.9 (laravel-rust-monitor
+   0.9, laravel-rust-authentication 0.15): with two versions of laravel-rust-mcp-access the application doesn't
+   compile.
+2. `MenuItem` is laravel-rust-support's, re-exported here: it has the same fields, but is made with `MenuItem::new`.
+3. `Subject::labelled` is `labeled`; the old name still works, deprecated, and goes in the next breaking release.
+4. An application that hides some accounts from the others, such as its super admins, adds `hidden_in_audit` to its
+   `AuditViewer`, as the README shows: until then a reader sees the entries about them, as before.
+5. With `ui`, run `laravel audit:ui`, then `laravel wayfinder:generate`.
+
+### Added
+
+- `AuditViewer::hidden_in_audit`: the accounts a reader doesn't see. An entry about one of them, or by one of them, is
+  left out of the list, the entry's page and the tools, as if it weren't there. Without it nothing is hidden.
+
+### Changed
+
+- Requires laravel-rust-mcp-access 0.9 with `mcp`, and laravel-rust-support 0.1.2.
+- `Subject::labeled` replaces `labelled`, which stays as a deprecated alias.
+- `MenuItem` is laravel-rust-support's, with the same fields but `#[non_exhaustive]`.
+- A choice of the application that can't work, or an action nobody declared, fails as an error of the application
+  rather than as an HTTP answer, as in the other packages; it is still a `500` to a request.
+- The pages find the language of a locale such as `pt_BR`, and a placeholder such as `:token` no longer replaces the
+  start of `:tokens`.
+
+### Documentation
+
+- The README follows the line of the packages: the steps "4. Connect users" and "5. What only your application
+  knows", and the sections "The routes" and "Without Inertia". It says that a reader's id is an `i64`, names
+  `audit:list --batch`, and points to the Upgrading notes here.
+- docs.rs names the items of each feature; the README is compiled as a doctest. CI checks American spelling.
+
+### Semver
+
+A minor release: the tools take laravel-rust-mcp-access's `McpHolder` and `Tool`, and `MenuItem` changed. `labelled`
+and every other function stay.
+
 ## 0.8.0 – 2026-12-12
 
 The feature `mcp` runs on laravel-rust-mcp-access 0.8. A minor release although nothing else changes: the tools take
@@ -139,7 +183,7 @@ The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
 A minor release: the framework's types are part of the public API, and they are those of laravel-rust 0.3. Every
 function of the package and its signature stay.
 
-## [0.3.2] - 2026-12-09
+## 0.3.2 – 2026-12-09
 
 ### Documentation
 
@@ -147,7 +191,7 @@ function of the package and its signature stay.
   value stored for `audit` in the `features` table as on. Change it only through `audit:enable`/`audit:disable` or
   `activate()`/`deactivate()`, not with `laravel::feature`, which would leave the gap unnamed.
 
-## [0.3.1] - 2026-12-09
+## 0.3.1 – 2026-12-09
 
 ### Fixed
 
@@ -155,7 +199,7 @@ function of the package and its signature stay.
   value that doesn't parse: on the log's page, in `audit_entries_list` and in `audit:list`. Before, it reached the
   database, which refuses a NUL, and the request ended in an internal error.
 
-## [0.3.0] - 2026-12-08
+## 0.3.0 – 2026-12-08
 
 **Switched off, the log records nothing.** Until 0.2 the switch only hid the pages and the tools, and recording went
 on. Now `deactivate()` stops the log as a whole; the entries written before stay, and the gap is on record.
@@ -184,7 +228,7 @@ on. Now `deactivate()` stops the log as a whole; the entries written before stay
 - The switch's routes check through the framework's `RequireFeature`, in front of `Authenticate`, as before.
 - Requires laravel-rust-mcp-access 0.4 with `mcp`.
 
-## [0.2.0] - 2026-12-07
+## 0.2.0 – 2026-12-07
 
 Updating from 0.1.1: with the feature `mcp`, raise laravel-rust-mcp-access to `0.3` and laravel-rust-api-tokens to `0.3`
 along with it, and run `laravel migrate` for the column the API tokens gain. Without the feature nothing changes.
@@ -194,7 +238,7 @@ along with it, and run `laravel migrate` for the column the API tokens gain. Wit
 - The feature `mcp` takes laravel-rust-mcp-access 0.3. Its tools and `mcp::attributed` take that package's types, so
   this is a breaking release for applications with the feature, though their code doesn't change.
 
-## [0.1.1] - 2026-12-06
+## 0.1.1 – 2026-12-06
 
 ### Added
 
@@ -227,7 +271,7 @@ along with it, and run `laravel migrate` for the column the API tokens gain. Wit
   without a translation, as the README's example does.
 - Run `laravel audit:ui` for the pages' new way of showing points in time and the names of the context.
 
-## [0.1.0] - 2026-12-06
+## 0.1.0 – 2026-12-06
 
 ### Added
 

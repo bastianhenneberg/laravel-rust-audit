@@ -31,7 +31,7 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_audit::routes::<Us
 | Feature | Standard | Was es tut |
 | --- | --- | --- |
 | `ui` | nein | Die Seiten, mit Inertia gerendert, ihre Props in Rust typisiert für `wayfinder:generate`, und `laravel audit:ui`. Ohne antworten dieselben Routen mit JSON. Bringt `typescript` mit. |
-| `mcp` | nein | Die Werkzeuge des Protokolls für MCP-Clients, auf [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.8, und `mcp::attributed`, das bei jedem Werkzeug den Inhaber des Tokens nennt. |
+| `mcp` | nein | Die Werkzeuge des Protokolls für MCP-Clients, auf [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.9, und `mcp::attributed`, das bei jedem Werkzeug den Inhaber des Tokens nennt. |
 | `typescript` | nein | `ts_rs::TS` für die Typen, die die Seiten zeigen, mit dem Präfix `Audit` (`AuditActor`, `AuditEntry`, …). |
 
 ## 1. Installieren
@@ -86,31 +86,9 @@ laravel migrate
 
 Das legt `audit_entries` an.
 
-## 4. Sagen, was zählt und wer lesen darf
+## 4. Benutzer anbinden
 
-`Auditable` für jedes beobachtete Model umsetzen: den Namen, den das Protokoll für einen Datensatz zeigt, und die Spalten, die es aufzeichnet.
-
-```rust,ignore
-use laravel_rust_audit::{Auditable, Audited};
-
-impl Auditable for User {
-    fn audit_label(&self) -> String {
-        self.name.clone()
-    }
-
-    fn audited() -> Audited<Self> {
-        Audited::columns()
-            .column(User::name)
-            .column(User::email)
-            .column(User::is_super_admin)
-            .masked(User::password)
-    }
-}
-```
-
-Eine Spalte mit Werten braucht einen Typ, der sich serialisieren lässt; ein Geheimnis wie `PasswordHash` des Frameworks tut das nicht und kommt mit `masked` hinein. Das Protokoll nennt ein Model über seinen Morph-Namen (`#[model(morph = "...")]`, sonst der Name des Structs in snake_case) und seinen Schlüssel.
-
-`AuditViewer` für den Nutzertyp umsetzen. Das Protokoll fragt ihn auf jeder Seite, in jeder Funktion und jedem Werkzeug zuerst, damit der Entzug des Rechts sofort wirkt:
+`AuditViewer` für den Nutzertyp umsetzen. Das Protokoll fragt ihn auf jeder Seite, in jeder Funktion und jedem Werkzeug zuerst, damit der Entzug des Rechts sofort wirkt. Er nimmt einen Nutzer mit einer `i64`-ID (`Authenticatable<Id = i64>`), wie die Einträge sie speichern: Eine Anwendung aus `laravel new --rust` hat `u64`-IDs, die PostgreSQL ohnehin nicht vorzeichenlos speichern kann, also dem Model `i64` geben:
 
 ```rust,ignore
 use laravel_rust_audit::{AuditTerm, AuditViewer};
@@ -164,7 +142,31 @@ Zwei weitere Begriffe lassen einen Eintrag Schlüssel statt Wörter speichern, d
 
 Einen als Wert gespeicherten Zeitpunkt, etwa einen Ablauf, zeigen die Seiten wie den Zeitpunkt des Eintrags: in Sprache und Zeitzone des Lesers.
 
-## 5. Seiten einhängen
+## 5. Was nur deine Anwendung weiß
+
+`Auditable` für jedes beobachtete Model umsetzen: den Namen, den das Protokoll für einen Datensatz zeigt, und die Spalten, die es aufzeichnet.
+
+```rust,ignore
+use laravel_rust_audit::{Auditable, Audited};
+
+impl Auditable for User {
+    fn audit_label(&self) -> String {
+        self.name.clone()
+    }
+
+    fn audited() -> Audited<Self> {
+        Audited::columns()
+            .column(User::name)
+            .column(User::email)
+            .column(User::is_super_admin)
+            .masked(User::password)
+    }
+}
+```
+
+Eine Spalte mit Werten braucht einen Typ, der sich serialisieren lässt; ein Geheimnis wie `PasswordHash` des Frameworks tut das nicht und kommt mit `masked` hinein. Das Protokoll nennt ein Model über seinen Morph-Namen (`#[model(morph = "...")]`, sonst der Name des Structs in snake_case) und seinen Schlüssel.
+
+Wo die Seiten liegen und hinter welchem Präfix, entscheidet die Anwendung:
 
 ```rust,ignore
 routing.web(|route| {
@@ -176,7 +178,7 @@ Unter dem gewählten Präfix liegen `/audit` (die Einträge, neueste zuerst, 50 
 
 Die Liste lässt sich über die Abfrage eingrenzen: `subject=user:5` (ein Datensatz), `actor=user:5` oder `guest`, `console`, `schedule` bzw. `system` als `actor` (wer gehandelt hat), `action=updated`, `batch` (die Einträge einer Massenänderung, nach ihrer Kennung) sowie `from` und `to` (Tage, `to` eingeschlossen). Was sich nicht lesen lässt, bleibt weg und wird so angezeigt. Geblättert wird mit einem Cursor, `next_page_url` und `previous_page_url`, damit eine Seite beim millionsten Eintrag so schnell ist wie beim ersten.
 
-## 6. Der Schalter
+## 6. Einschalten
 
 Nach der Installation ist das Protokoll an. Der Feature-Flag `audit` schaltet es für die ganze Installation aus:
 
@@ -372,18 +374,37 @@ tools.extend(laravel_rust_audit::mcp::tools::<User>(Area::Admin));
 
 Jedes Werkzeug fragt `may_read_audit`, bevor es seine Argumente liest, und antwortet allen, die nicht lesen dürfen, mit „nicht gefunden“. `audit_entries_list` nimmt die Filter der Seite und antwortet mit `entries`, `next` (der `cursor` der nächsten Seite), `query` und `actions`; `audit_entry_show` nimmt eine `id`. Die Beschreibungen der Werkzeuge sind `AuditTerm::Tool`-Begriffe, die `AuditHolder::describe` übersetzt, ohne Weiteres über `translate` der Person; wer es überschreibt, beschreibt sie auch einem Dienstkonto in seiner Sprache.
 
+## Die Routen
+
+| Methode | Pfad | Mit `ui` | Als JSON |
+| --- | --- | --- | --- |
+| GET | `/audit` | die Einträge, neueste zuerst | die Einträge mit Filtern und Cursor |
+| GET | `/audit/{audit_entry}` | ein Eintrag mit seinen Änderungen | der Eintrag |
+
+`routes` hängt beide ein. Wer JSON verlangt (`Accept: application/json`), bekommt immer JSON.
+
 ## Konsole
 
 | Befehl | Was er tut |
 | --- | --- |
-| `audit:list` | Listet die neuesten Einträge; `--subject`, `--actor`, `--action` und `--limit` (25) grenzen ein. |
+| `audit:list` | Listet die neuesten Einträge; `--subject`, `--actor`, `--action`, `--batch` und `--limit` (25) grenzen ein. |
 | `audit:enable`, `audit:disable` | Schaltet das Protokoll für die ganze Installation an oder aus: Aus wird nichts aufgezeichnet, und Seiten und Werkzeuge sind weg. |
 | `audit:prune` | Löscht Einträge, die älter sind als die Frist, in Stapeln. Das Paket plant ihn täglich ein. |
 | `audit:ui` | Schreibt die Seiten nach `resources/js` (mit `ui`). |
 
+## Ohne Inertia
+
+Das Feature `ui` weglassen: Dieselben Routen antworten JSON für eigene Seiten (siehe [Die Routen](#die-routen)), und `laravel_rust_audit::list` und `find` liefern die Einträge als Typen, jede fragt zuerst `may_read_audit` und `hidden_in_audit`. Mit `typescript` gibt es ihre Typen auch als TypeScript.
+
 ## Aktualisieren
 
-Nach `cargo update` mit `ui` `laravel audit:ui` ausführen, damit die Seiten in `resources/js` zur neuen Version passen; `assert_ui_current` schlägt fehl, bis das geschehen ist.
+Nach `cargo update` mit `ui` `laravel audit:ui` ausführen, damit die Seiten in `resources/js` zur neuen Version passen; `assert_ui_current` schlägt fehl, bis das geschehen ist. Eine neue Minor-Version sagt unter „Upgrading“ in CHANGELOG.md, was zu ändern ist.
+
+### Von 0.8 auf 0.9
+
+Diese Abhängigkeit auf `0.9` heben, mit `mcp` zusammen mit `laravel-rust-mcp-access` 0.9 und jedem anderen Paket der
+Anwendung, das darauf läuft. Ein Datensatz heißt jetzt `labeled`, in US-Schreibung; der alte Name geht weiter, als veraltet markiert.
+`MenuItem` entsteht mit `MenuItem::new`. CHANGELOG.md nennt jeden Schritt.
 
 ### Von 0.7 auf 0.8
 
