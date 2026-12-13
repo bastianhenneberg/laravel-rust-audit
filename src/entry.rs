@@ -103,7 +103,8 @@ impl From<AuditRecord> for AuditEntry {
                 token_id,
                 record.token_name.unwrap_or_default(),
             ),
-            // The table's checks keep an id and a name with every account, and a name with every token...
+            // The table's checks keep an id and a name with every account, and a name with every token, so the
+            // defaults are never read.
             (_, id, _) => Actor::account(
                 record.actor_type,
                 id.unwrap_or_default(),
@@ -350,6 +351,36 @@ pub(crate) async fn write_batch(
     Ok(())
 }
 
+/// The actor's columns: its kind, id and name, and the token's id and name, each name kept as a label.
+fn stored_actor(actor: Actor) -> (String, Option<i64>, Option<String>, Option<i64>, Option<String>) {
+    match actor {
+        Actor::Account { kind, id, name } => (kind, Some(id), Some(stored::label(&name)), None, None),
+        Actor::Token {
+            kind,
+            id,
+            name,
+            token_id,
+            token_name,
+        } => (
+            kind,
+            Some(id),
+            Some(stored::label(&name)),
+            Some(token_id),
+            Some(stored::label(&token_name)),
+        ),
+        Actor::Guest => (GUEST.to_owned(), None, None, None, None),
+        Actor::Console { command } => (
+            CONSOLE.to_owned(),
+            None,
+            command.map(|command| stored::label(&command)),
+            None,
+            None,
+        ),
+        Actor::Schedule { task } => (SCHEDULE.to_owned(), None, Some(stored::label(&task)), None, None),
+        Actor::System => (SYSTEM.to_owned(), None, None, None, None),
+    }
+}
+
 /// What every entry written now shares: when, who, and from where.
 struct Written {
     secret_names: SecretNames,
@@ -385,38 +416,10 @@ impl Written {
         if let Actor::Account { kind, .. } | Actor::Token { kind, .. } = &actor
             && let Some(fault) = actor_kind_fault(kind)
         {
-            return Err(laravel::abort_with(
-                500,
-                format!("the audit actor kind `{kind}` {fault}"),
-            ));
+            return Err(laravel::Error::msg(format!("the audit actor kind `{kind}` {fault}")));
         }
         let origin = Origin::current();
-        let (actor_type, actor_id, actor_label, token_id, token_name) = match actor {
-            Actor::Account { kind, id, name } => (kind, Some(id), Some(stored::label(&name)), None, None),
-            Actor::Token {
-                kind,
-                id,
-                name,
-                token_id,
-                token_name,
-            } => (
-                kind,
-                Some(id),
-                Some(stored::label(&name)),
-                Some(token_id),
-                Some(stored::label(&token_name)),
-            ),
-            Actor::Guest => (GUEST.to_owned(), None, None, None, None),
-            Actor::Console { command } => (
-                CONSOLE.to_owned(),
-                None,
-                command.map(|command| stored::label(&command)),
-                None,
-                None,
-            ),
-            Actor::Schedule { task } => (SCHEDULE.to_owned(), None, Some(stored::label(&task)), None, None),
-            Actor::System => (SYSTEM.to_owned(), None, None, None, None),
-        };
+        let (actor_type, actor_id, actor_label, token_id, token_name) = stored_actor(actor);
         let ip = if settings.keeps_ip { origin.ip } else { None };
 
         Ok(Some(Self {
