@@ -32,7 +32,7 @@ use crate::viewer::{AuditTerm, AuditViewer, allowed};
 ///     }
 ///
 ///     fn hidden_through(&self, _: &ApiToken) -> impl Future<Output = laravel::Result<Vec<Subject>>> + Send {
-///         self.hidden_in_audit()
+///         std::future::ready(Ok(Vec::new()))
 ///     }
 /// }
 /// ```
@@ -44,20 +44,20 @@ pub trait AuditHolder: McpHolder {
     /// answer "not found".
     fn audit_viewer(&self) -> Option<&Self::Viewer>;
 
-    /// The accounts and records whose entries a client with `token` doesn't see: those the person doesn't see
-    /// ([`AuditViewer::hidden_in_audit`]), and those the token keeps from them besides, as when the application holds
-    /// a token to less than its holder reaches. Asked once on each call of a tool; required, so that each application
-    /// decides what its tokens see, as `McpHolder::may_reach` decides what they reach.
+    /// The accounts and records whose entries a client with `token` doesn't see besides those the person doesn't see
+    /// anyway, as when the application holds a token to less than its holder reaches. The tools leave out both: what
+    /// [`AuditViewer::hidden_in_audit`] names, which they ask themselves, and this. Asked once on each call of a tool;
+    /// required, so that each application decides what its tokens see, as `McpHolder::may_reach` decides what they
+    /// reach.
     ///
     /// ```ignore
     /// fn hidden_through(&self, token: &ApiToken) -> impl Future<Output = laravel::Result<Vec<Subject>>> + Send {
     ///     async move {
-    ///         let mut hidden = self.hidden_in_audit().await?;
-    ///         if !token.can(Area::Administration.ability()) {
-    ///             let others = User::query().filter(User::is_super_admin.eq(true) & User::id.ne(self.id)).get().await?;
-    ///             hidden.extend(others.iter().map(Subject::of));
+    ///         if token.can(Area::Administration.ability()) {
+    ///             return Ok(Vec::new());
     ///         }
-    ///         Ok(hidden)
+    ///         let others = User::query().filter(User::is_super_admin.eq(true) & User::id.ne(self.id)).get().await?;
+    ///         Ok(others.iter().map(Subject::of).collect())
     ///     }
     /// }
     /// ```
@@ -188,7 +188,7 @@ impl Action {
         match self {
             Action::List => {
                 let filter: AuditFilter = arguments(input).await?;
-                let hidden = holder.hidden_through(token).await?;
+                let hidden = hidden(holder, viewer, token).await?;
                 let found = listing::listed(&filter, &hidden).await?;
                 let next = found.next_cursor();
                 answer(&Listed {
@@ -204,7 +204,7 @@ impl Action {
             }
             Action::Show => {
                 let entry: Entry = arguments(input).await?;
-                let hidden = holder.hidden_through(token).await?;
+                let hidden = hidden(holder, viewer, token).await?;
                 let found = listing::found(entry.id.unwrap_or_default(), &hidden).await?;
                 answer(&ShownEntry::of(viewer, found, None))
             }
@@ -265,6 +265,13 @@ struct Listed {
 struct Entry {
     #[validate(required, min_value(1))]
     id: Option<i64>,
+}
+
+/// What a client with `token` doesn't see: what the person doesn't see, and what the token keeps from them besides.
+async fn hidden<H: AuditHolder>(holder: &H, viewer: &H::Viewer, token: &ApiToken) -> laravel::Result<Vec<Subject>> {
+    let mut hidden = viewer.hidden_in_audit().await?;
+    hidden.extend(holder.hidden_through(token).await?);
+    Ok(hidden)
 }
 
 fn answer(value: &impl Serialize) -> laravel::Result<Value> {

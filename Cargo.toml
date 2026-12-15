@@ -1,6 +1,6 @@
 [package]
 name = "laravel-rust-audit"
-version = "0.9.2"
+version = "0.10.0"
 edition = "2024"
 rust-version = "1.99"
 description = "An audit log for Laravel for Rust applications: who changed what on which record, when, with the old and new values."
@@ -17,6 +17,7 @@ include = [
     "/build.rs",
     "/Cargo.toml",
     "/README.md",
+    "/README.de.md",
     "/LICENSE",
     "/CHANGELOG.md",
 ]

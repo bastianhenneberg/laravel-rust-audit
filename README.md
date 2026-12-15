@@ -132,7 +132,7 @@ impl AuditViewer for User {
 # fn main() {}
 ```
 
-An application that hides some accounts from the others, such as its super admins, says so with `hidden_in_audit`: an entry about one of them, or one an account among them made, is left out of the list and the entry's page for this reader, as if it weren't there; the tools leave out what `AuditHolder::hidden_through` names, which starts from it. The log asks it once on each page; without it nothing is hidden.
+An application that hides some accounts from the others, such as its super admins, says so with `hidden_in_audit`: an entry about one of them, or one an account among them made, is left out of the list and the entry's page for this reader, as if it weren't there; the tools leave it out too, and besides what `AuditHolder::hidden_through` names for their token. The log asks it once on each page; without it nothing is hidden.
 
 ```rust,no_run
 # use laravel::prelude::*;
@@ -457,7 +457,7 @@ Your token holder names the person behind a token through `AuditHolder`, and wha
 # use laravel_rust_mcp_access::McpArea;
 use laravel_rust_api_tokens::ApiToken;
 use laravel_rust_audit::mcp::AuditHolder;
-use laravel_rust_audit::{AuditViewer, Subject};
+use laravel_rust_audit::Subject;
 
 impl AuditHolder for User {
     type Viewer = User;
@@ -467,12 +467,11 @@ impl AuditHolder for User {
     }
 
     async fn hidden_through(&self, token: &ApiToken) -> laravel::Result<Vec<Subject>> {
-        let mut hidden = self.hidden_in_audit().await?;
-        if !token.can(Area::Admin.ability()) {
-            let others = User::query().filter(User::is_super_admin.eq(true) & User::id.ne(self.id)).get().await?;
-            hidden.extend(others.iter().map(Subject::of));
+        if token.can(Area::Admin.ability()) {
+            return Ok(Vec::new());
         }
-        Ok(hidden)
+        let others = User::query().filter(User::is_super_admin.eq(true) & User::id.ne(self.id)).get().await?;
+        Ok(others.iter().map(Subject::of).collect())
     }
 }
 
@@ -491,7 +490,7 @@ tools.extend(laravel_rust_audit::mcp::tools::<User>(Area::Admin));
 # fn main() {}
 ```
 
-Each tool asks `may_read_audit` before it reads its arguments and answers "not found" to anyone who may not read. It leaves out the entries about what `hidden_through` names for the token it is called with: a token held to less than its holder, such as an everyday one without the administration's area, doesn't see what the person sees on the pages. `hidden_through` has no default, so that every application decides what its tokens see. `audit_entries_list` takes the filters of the page and answers `entries`, `next` (the `cursor` of the following page), `query` and `actions`; `audit_entry_show` takes an `id`. The tools' descriptions are `AuditTerm::Tool` terms, which `AuditHolder::describe` translates, by default through the person's `translate`; override it to describe them to a service account in its language too.
+Each tool asks `may_read_audit` before it reads its arguments and answers "not found" to anyone who may not read. It leaves out the entries the person doesn't see on the pages (`hidden_in_audit`), which no token can show, and besides those about what `hidden_through` names for the token it is called with: a token held to less than its holder, such as an everyday one without the administration's area, sees less than the person. `hidden_through` has no default, so that every application decides what its tokens see. `audit_entries_list` takes the filters of the page and answers `entries`, `next` (the `cursor` of the following page), `query` and `actions`; `audit_entry_show` takes an `id`. The tools' descriptions are `AuditTerm::Tool` terms, which `AuditHolder::describe` translates, by default through the person's `translate`; override it to describe them to a service account in its language too.
 
 ## The routes
 
@@ -523,7 +522,7 @@ After `cargo update`, run `laravel audit:ui` with `ui`, so the pages in `resourc
 
 Raise this dependency to `0.10`, with `mcp` together with `laravel-rust-mcp-access` 0.10 and every other package of
 the application that runs on it. With `mcp`, your `AuditHolder` adds `hidden_through`: what the log's tools leave out
-for a token, at least `hidden_in_audit`. `Subject::labelled` is gone: call `labeled`. CHANGELOG.md lists every step.
+for a token besides `hidden_in_audit`, which they leave out themselves. `Subject::labelled` is gone: call `labeled`. CHANGELOG.md lists every step.
 
 ### From 0.8 to 0.9
 

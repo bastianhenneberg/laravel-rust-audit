@@ -286,8 +286,8 @@ pub mod mcp {
     use laravel::testing::TestResponse;
     use laravel::testing::prelude::*;
     use laravel_rust_api_tokens::{Abilities, Ability, ApiToken, ApiTokensServiceProvider, HasApiTokens, USER};
+    use laravel_rust_audit::Subject;
     use laravel_rust_audit::mcp::AuditHolder;
-    use laravel_rust_audit::{AuditViewer, Subject};
     use std::sync::Arc;
 
     use laravel::model::update;
@@ -363,19 +363,18 @@ pub mod mcp {
         }
 
         /// A token that only reads stands for an everyday one, held to less than its holder: it doesn't see the
-        /// other administrators either.
+        /// other administrators either. One that writes keeps nothing from its holder.
         fn hidden_through(&self, token: &ApiToken) -> impl Future<Output = laravel::Result<Vec<Subject>>> + Send {
             let everyday = !token.can(WRITE);
             async move {
-                let mut hidden = self.hidden_in_audit().await?;
-                if everyday {
-                    let others = User::query()
-                        .filter(User::is_admin.eq(true) & User::id.ne(self.id))
-                        .get()
-                        .await?;
-                    hidden.extend(others.iter().map(Subject::of));
+                if !everyday {
+                    return Ok(Vec::new());
                 }
-                Ok(hidden)
+                let others = User::query()
+                    .filter(User::is_admin.eq(true) & User::id.ne(self.id))
+                    .get()
+                    .await?;
+                Ok(others.iter().map(Subject::of).collect())
             }
         }
     }

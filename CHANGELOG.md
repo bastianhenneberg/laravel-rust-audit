@@ -3,6 +3,40 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.10.0 – 2026-12-15
+
+The log's MCP tools leave out what a token keeps from its holder, the feature `mcp` runs on laravel-rust-mcp-access
+0.10, `Subject::labelled` is gone, and the examples in the READMEs compile.
+
+### Upgrading
+
+1. Raise this dependency to `0.10`, and with `mcp` laravel-rust-mcp-access to `0.10` in the same step, together with
+   every other package of the application that runs on it, in its version for laravel-rust-mcp-access 0.10: with two
+   versions of laravel-rust-mcp-access the application doesn't compile.
+2. With `mcp`, add `hidden_through(&self, token: &ApiToken)` to your `AuditHolder`: what a client with that token
+   doesn't see besides what `hidden_in_audit` hides from the person, which the tools still leave out themselves.
+   `Ok(Vec::new())` keeps nothing more back; name what a token held to less than its holder shouldn't show.
+   `ApiToken` is laravel-rust-api-tokens'.
+3. Call `Subject::labeled` where you still call `labelled`, deprecated since 0.9.0.
+4. With `ui`, run `laravel audit:ui`: the list's page changed.
+
+### Changed
+
+- **Breaking:** `AuditHolder::hidden_through` is required, without a default, as laravel-rust-mcp-access's
+  `may_reach` is: every application decides what its tokens see. The tools leave out what it names together with
+  `hidden_in_audit`, so that no token shows more than the person sees on the pages.
+- **Breaking:** the feature `mcp` runs on laravel-rust-mcp-access 0.10 and brings laravel-rust-api-tokens 0.6.
+- The list breaks the names of a record and an actor between words only; before, the table could squeeze them down to
+  a letter's width while the changes took the room.
+
+### Removed
+
+- **Breaking:** `Subject::labelled`, deprecated since 0.9.0; `labeled` is the name.
+
+### Documentation
+
+- The examples in both READMEs compile as doctests (with `mcp`) instead of being ignored.
+
 ## 0.9.2 – 2026-12-13
 
 ### Upgrading

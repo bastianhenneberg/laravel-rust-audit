@@ -132,7 +132,7 @@ impl AuditViewer for User {
 # fn main() {}
 ```
 
-Eine Anwendung, die manche Konten vor den anderen verbirgt, etwa ihre Super-Admins, sagt das mit `hidden_in_audit`: Ein Eintrag über eines von ihnen, oder einer, den ein Konto unter ihnen geschrieben hat, fehlt diesem Leser in der Liste und auf der Seite des Eintrags, als gäbe es ihn nicht; die Werkzeuge lassen weg, was `AuditHolder::hidden_through` nennt, das davon ausgeht. Das Protokoll fragt das auf jeder Seite einmal; ohne die Methode ist nichts verborgen.
+Eine Anwendung, die manche Konten vor den anderen verbirgt, etwa ihre Super-Admins, sagt das mit `hidden_in_audit`: Ein Eintrag über eines von ihnen, oder einer, den ein Konto unter ihnen geschrieben hat, fehlt diesem Leser in der Liste und auf der Seite des Eintrags, als gäbe es ihn nicht; die Werkzeuge lassen ihn ebenso weg, und dazu, was `AuditHolder::hidden_through` für ihr Token nennt. Das Protokoll fragt das auf jeder Seite einmal; ohne die Methode ist nichts verborgen.
 
 ```rust,no_run
 # use laravel::prelude::*;
@@ -461,7 +461,7 @@ Der Token-Inhaber nennt über `AuditHolder` die Person hinter einem Token und wa
 # use laravel_rust_mcp_access::McpArea;
 use laravel_rust_api_tokens::ApiToken;
 use laravel_rust_audit::mcp::AuditHolder;
-use laravel_rust_audit::{AuditViewer, Subject};
+use laravel_rust_audit::Subject;
 
 impl AuditHolder for User {
     type Viewer = User;
@@ -471,12 +471,11 @@ impl AuditHolder for User {
     }
 
     async fn hidden_through(&self, token: &ApiToken) -> laravel::Result<Vec<Subject>> {
-        let mut hidden = self.hidden_in_audit().await?;
-        if !token.can(Area::Admin.ability()) {
-            let others = User::query().filter(User::is_super_admin.eq(true) & User::id.ne(self.id)).get().await?;
-            hidden.extend(others.iter().map(Subject::of));
+        if token.can(Area::Admin.ability()) {
+            return Ok(Vec::new());
         }
-        Ok(hidden)
+        let others = User::query().filter(User::is_super_admin.eq(true) & User::id.ne(self.id)).get().await?;
+        Ok(others.iter().map(Subject::of).collect())
     }
 }
 
@@ -495,7 +494,7 @@ tools.extend(laravel_rust_audit::mcp::tools::<User>(Area::Admin));
 # fn main() {}
 ```
 
-Jedes Werkzeug fragt `may_read_audit`, bevor es seine Argumente liest, und antwortet allen, die nicht lesen dürfen, mit „nicht gefunden“. Es lässt die Einträge über das weg, was `hidden_through` für das Token nennt, mit dem es aufgerufen wird: Ein Token, das weniger darf als sein Inhaber, etwa ein Alltags-Token ohne den Bereich der Verwaltung, sieht nicht, was die Person auf den Seiten sieht. `hidden_through` hat keinen Standard, damit jede Anwendung entscheidet, was ihre Tokens sehen. `audit_entries_list` nimmt die Filter der Seite und antwortet mit `entries`, `next` (der `cursor` der nächsten Seite), `query` und `actions`; `audit_entry_show` nimmt eine `id`. Die Beschreibungen der Werkzeuge sind `AuditTerm::Tool`-Begriffe, die `AuditHolder::describe` übersetzt, ohne Weiteres über `translate` der Person; wer es überschreibt, beschreibt sie auch einem Dienstkonto in seiner Sprache.
+Jedes Werkzeug fragt `may_read_audit`, bevor es seine Argumente liest, und antwortet allen, die nicht lesen dürfen, mit „nicht gefunden“. Es lässt die Einträge weg, die die Person auf den Seiten nicht sieht (`hidden_in_audit`), die kein Token zeigen kann, und dazu die über das, was `hidden_through` für das Token nennt, mit dem es aufgerufen wird: Ein Token, das weniger darf als sein Inhaber, etwa ein Alltags-Token ohne den Bereich der Verwaltung, sieht weniger als die Person. `hidden_through` hat keinen Standard, damit jede Anwendung entscheidet, was ihre Tokens sehen. `audit_entries_list` nimmt die Filter der Seite und antwortet mit `entries`, `next` (der `cursor` der nächsten Seite), `query` und `actions`; `audit_entry_show` nimmt eine `id`. Die Beschreibungen der Werkzeuge sind `AuditTerm::Tool`-Begriffe, die `AuditHolder::describe` übersetzt, ohne Weiteres über `translate` der Person; wer es überschreibt, beschreibt sie auch einem Dienstkonto in seiner Sprache.
 
 ## Die Routen
 
@@ -527,7 +526,7 @@ Nach `cargo update` mit `ui` `laravel audit:ui` ausführen, damit die Seiten in 
 
 Diese Abhängigkeit auf `0.10` heben, mit `mcp` zusammen mit `laravel-rust-mcp-access` 0.10 und jedem anderen Paket der
 Anwendung, das darauf läuft. Mit `mcp` ergänzt der `AuditHolder` `hidden_through`: was die Werkzeuge des Protokolls für
-ein Token weglassen, mindestens `hidden_in_audit`. `Subject::labelled` ist entfernt: `labeled` aufrufen. CHANGELOG.md nennt jeden Schritt.
+ein Token über `hidden_in_audit` hinaus weglassen, das sie selbst weglassen. `Subject::labelled` ist entfernt: `labeled` aufrufen. CHANGELOG.md nennt jeden Schritt.
 
 ### Von 0.8 auf 0.9
 

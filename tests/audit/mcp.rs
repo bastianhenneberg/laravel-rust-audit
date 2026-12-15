@@ -345,3 +345,32 @@ async fn an_everyday_token_doesnt_see_what_its_holder_keeps_from_it(app: Applica
 
     Ok(())
 }
+
+// The token's own list names nothing for a token that writes; what the person doesn't see stays hidden all the same.
+#[laravel::test(app = create_mcp)]
+async fn a_token_that_keeps_nothing_back_still_doesnt_show_what_the_person_doesnt_see(
+    app: Application,
+) -> laravel::Result<()> {
+    let ada = User::admin().await?;
+    let hal = User::hidden_admin().await?;
+    let about_hal: i64 = db::table("audit_entries")
+        .filter(db::col("subject_id").eq(hal.id.to_string()))
+        .value("id")
+        .await?
+        .unwrap_or_default();
+    assert!(about_hal > 0);
+
+    let writing = writing_token(&ada).await?;
+    let listed = call(&app, &writing, "audit_entries_list", json!({})).await;
+    let labels: Vec<_> = listed["structuredContent"]["entries"]
+        .as_array()
+        .map_or_default(|entries| entries.iter().map(|entry| entry["subject"]["label"].clone()).collect());
+    assert_eq!(labels, [json!("Ada")], "{listed}");
+    let shown = call(&app, &writing, "audit_entry_show", json!({ "id": about_hal })).await;
+    assert_eq!(shown["content"][0]["text"], json!(NOT_FOUND), "{shown}");
+
+    let on_the_page = laravel_rust_audit::list(&ada, &AuditFilter::default()).await?;
+    assert_eq!(on_the_page.items().len(), labels.len());
+
+    Ok(())
+}
