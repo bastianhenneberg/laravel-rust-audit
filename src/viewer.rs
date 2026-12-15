@@ -30,9 +30,9 @@ pub trait AuditViewer: Auditable + Authenticatable<Id = i64> {
     fn may_read_audit(&self) -> impl Future<Output = laravel::Result<bool>> + Send;
 
     /// The accounts and records whose entries they don't see, such as accounts the application hides from everyone
-    /// but themselves: an entry about one of them, or one an account among them made, is left out of every list,
-    /// page and tool of the log for them, as if it weren't there. Asked once on each of them; none unless the
-    /// application says.
+    /// but themselves: an entry about one of them, or one an account among them made, is left out of every list and
+    /// page of the log for them, as if it weren't there. Asked once on each of them; none unless the application says.
+    /// The log's MCP tools ask `AuditHolder::hidden_through` instead, which starts from this.
     ///
     /// ```ignore
     /// fn hidden_in_audit(&self) -> impl Future<Output = laravel::Result<Vec<Subject>>> + Send {

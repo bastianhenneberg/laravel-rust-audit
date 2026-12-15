@@ -31,7 +31,7 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_audit::routes::<Us
 | Feature | Standard | Was es tut |
 | --- | --- | --- |
 | `ui` | nein | Die Seiten, mit Inertia gerendert, ihre Props in Rust typisiert für `wayfinder:generate`, und `laravel audit:ui`. Ohne antworten dieselben Routen mit JSON. Bringt `typescript` mit. |
-| `mcp` | nein | Die Werkzeuge des Protokolls für MCP-Clients, auf [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.9, und `mcp::attributed`, das bei jedem Werkzeug den Inhaber des Tokens nennt. |
+| `mcp` | nein | Die Werkzeuge des Protokolls für MCP-Clients, auf [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.10, und `mcp::attributed`, das bei jedem Werkzeug den Inhaber des Tokens nennt. |
 | `typescript` | nein | `ts_rs::TS` für die Typen, die die Seiten zeigen, mit dem Präfix `Audit` (`AuditActor`, `AuditEntry`, …). |
 
 ## 1. Installieren
@@ -109,7 +109,7 @@ impl AuditViewer for User {
 }
 ```
 
-Eine Anwendung, die manche Konten vor den anderen verbirgt, etwa ihre Super-Admins, sagt das mit `hidden_in_audit`: Ein Eintrag über eines von ihnen, oder einer, den ein Konto unter ihnen geschrieben hat, fehlt diesem Leser in der Liste, auf der Seite des Eintrags und in den Werkzeugen, als gäbe es ihn nicht. Das Protokoll fragt das in jedem davon einmal; ohne die Methode ist nichts verborgen.
+Eine Anwendung, die manche Konten vor den anderen verbirgt, etwa ihre Super-Admins, sagt das mit `hidden_in_audit`: Ein Eintrag über eines von ihnen, oder einer, den ein Konto unter ihnen geschrieben hat, fehlt diesem Leser in der Liste und auf der Seite des Eintrags, als gäbe es ihn nicht; die Werkzeuge lassen weg, was `AuditHolder::hidden_through` nennt, das davon ausgeht. Das Protokoll fragt das auf jeder Seite einmal; ohne die Methode ist nichts verborgen.
 
 ```rust,ignore
 fn hidden_in_audit(&self) -> impl Future<Output = laravel::Result<Vec<Subject>>> + Send {
@@ -355,10 +355,12 @@ Jedes Werkzeug der Anwendung geht durch `mcp::attributed`, damit, was ein Werkze
 McpAccessServiceProvider::new(laravel_rust_audit::mcp::attributed(tools))
 ```
 
-Der Token-Inhaber nennt die Person hinter einem Token über `AuditHolder`. Ein Inhaber, der keine Person ist, etwa ein Dienstkonto, findet nichts:
+Der Token-Inhaber nennt über `AuditHolder` die Person hinter einem Token und was ein Token ihr über das hinaus vorenthält, was sie ohnehin nicht sieht. Ein Inhaber, der keine Person ist, etwa ein Dienstkonto, findet nichts:
 
 ```rust,ignore
+use laravel_rust_api_tokens::ApiToken;
 use laravel_rust_audit::mcp::AuditHolder;
+use laravel_rust_audit::{AuditViewer, Subject};
 
 impl AuditHolder for User {
     type Viewer = User;
@@ -366,13 +368,22 @@ impl AuditHolder for User {
     fn audit_viewer(&self) -> Option<&User> {
         Some(self)
     }
+
+    async fn hidden_through(&self, token: &ApiToken) -> laravel::Result<Vec<Subject>> {
+        let mut hidden = self.hidden_in_audit().await?;
+        if !token.can(Area::Admin.ability()) {
+            let others = User::query().filter(User::is_super_admin.eq(true) & User::id.ne(self.id)).get().await?;
+            hidden.extend(others.iter().map(Subject::of));
+        }
+        Ok(hidden)
+    }
 }
 
 let mut tools = my_tools();
 tools.extend(laravel_rust_audit::mcp::tools::<User>(Area::Admin));
 ```
 
-Jedes Werkzeug fragt `may_read_audit`, bevor es seine Argumente liest, und antwortet allen, die nicht lesen dürfen, mit „nicht gefunden“. `audit_entries_list` nimmt die Filter der Seite und antwortet mit `entries`, `next` (der `cursor` der nächsten Seite), `query` und `actions`; `audit_entry_show` nimmt eine `id`. Die Beschreibungen der Werkzeuge sind `AuditTerm::Tool`-Begriffe, die `AuditHolder::describe` übersetzt, ohne Weiteres über `translate` der Person; wer es überschreibt, beschreibt sie auch einem Dienstkonto in seiner Sprache.
+Jedes Werkzeug fragt `may_read_audit`, bevor es seine Argumente liest, und antwortet allen, die nicht lesen dürfen, mit „nicht gefunden“. Es lässt die Einträge über das weg, was `hidden_through` für das Token nennt, mit dem es aufgerufen wird: Ein Token, das weniger darf als sein Inhaber, etwa ein Alltags-Token ohne den Bereich der Verwaltung, sieht nicht, was die Person auf den Seiten sieht. `hidden_through` hat keinen Standard, damit jede Anwendung entscheidet, was ihre Tokens sehen. `audit_entries_list` nimmt die Filter der Seite und antwortet mit `entries`, `next` (der `cursor` der nächsten Seite), `query` und `actions`; `audit_entry_show` nimmt eine `id`. Die Beschreibungen der Werkzeuge sind `AuditTerm::Tool`-Begriffe, die `AuditHolder::describe` übersetzt, ohne Weiteres über `translate` der Person; wer es überschreibt, beschreibt sie auch einem Dienstkonto in seiner Sprache.
 
 ## Die Routen
 
@@ -399,6 +410,12 @@ Das Feature `ui` weglassen: Dieselben Routen antworten JSON für eigene Seiten (
 ## Aktualisieren
 
 Nach `cargo update` mit `ui` `laravel audit:ui` ausführen, damit die Seiten in `resources/js` zur neuen Version passen; `assert_ui_current` schlägt fehl, bis das geschehen ist. Eine neue Minor-Version sagt unter „Upgrading“ in CHANGELOG.md, was zu ändern ist.
+
+### Von 0.9 auf 0.10
+
+Diese Abhängigkeit auf `0.10` heben, mit `mcp` zusammen mit `laravel-rust-mcp-access` 0.10 und jedem anderen Paket der
+Anwendung, das darauf läuft. Mit `mcp` ergänzt der `AuditHolder` `hidden_through`: was die Werkzeuge des Protokolls für
+ein Token weglassen, mindestens `hidden_in_audit`. CHANGELOG.md nennt jeden Schritt.
 
 ### Von 0.8 auf 0.9
 

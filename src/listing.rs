@@ -153,8 +153,13 @@ pub async fn list(viewer: &impl AuditViewer, filter: &AuditFilter) -> laravel::R
     allowed(viewer).await?;
     let hidden = viewer.hidden_in_audit().await?;
 
+    listed(filter, &hidden).await
+}
+
+/// A page of the entries `filter` asks for, without those about any of `hidden`, for someone who may read the log.
+pub(crate) async fn listed(filter: &AuditFilter, hidden: &[Subject]) -> laravel::Result<CursorPaginator<AuditEntry>> {
     let found = AuditRecord::query()
-        .filter(filter.condition() & not_about(&hidden))
+        .filter(filter.condition() & not_about(hidden))
         .order_by(AuditRecord::occurred_at.desc())
         .order_by(AuditRecord::id.desc())
         .cursor_paginate(PER_PAGE)
@@ -184,8 +189,13 @@ pub async fn find(viewer: &impl AuditViewer, id: i64) -> laravel::Result<AuditEn
     allowed(viewer).await?;
     let hidden = viewer.hidden_in_audit().await?;
 
+    found(id, &hidden).await
+}
+
+/// The entry `id`, unless it is about one of `hidden`, for someone who may read the log.
+pub(crate) async fn found(id: i64, hidden: &[Subject]) -> laravel::Result<AuditEntry> {
     let record = AuditRecord::query()
-        .filter(AuditRecord::id.eq(id) & not_about(&hidden))
+        .filter(AuditRecord::id.eq(id) & not_about(hidden))
         .first()
         .await?
         .or_abort(404)?;

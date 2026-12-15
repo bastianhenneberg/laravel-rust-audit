@@ -285,14 +285,15 @@ pub mod mcp {
     use laravel::foundation::ApplicationBuilder;
     use laravel::testing::TestResponse;
     use laravel::testing::prelude::*;
-    use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider, HasApiTokens, USER};
+    use laravel_rust_api_tokens::{Abilities, Ability, ApiToken, ApiTokensServiceProvider, HasApiTokens, USER};
     use laravel_rust_audit::mcp::AuditHolder;
+    use laravel_rust_audit::{AuditViewer, Subject};
     use std::sync::Arc;
 
     use laravel::model::update;
     use laravel_rust_mcp_access::{
-        Access, Called, Effect, McpAccessServiceProvider, McpArea, McpHolder, McpRequest, NewToken, Notice, SwitchedOn,
-        Tool, issue,
+        Access, Called, Effect, McpAccessServiceProvider, McpArea, McpHolder, McpRequest, NewToken, Notice, Reach,
+        SwitchedOn, Tool, WRITE, issue,
     };
     use serde_json::{Map, Value};
 
@@ -344,7 +345,7 @@ pub mod mcp {
             std::future::ready(Ok(true))
         }
 
-        fn may_reach(&self, _: Audit) -> impl Future<Output = laravel::Result<bool>> + Send {
+        fn may_reach(&self, _: Audit, _: Reach<'_>) -> impl Future<Output = laravel::Result<bool>> + Send {
             std::future::ready(Ok(true))
         }
 
@@ -359,6 +360,23 @@ pub mod mcp {
 
         fn audit_viewer(&self) -> Option<&User> {
             (self.name != "Robot").then_some(self)
+        }
+
+        /// A token that only reads stands for an everyday one, held to less than its holder: it doesn't see the
+        /// other administrators either.
+        fn hidden_through(&self, token: &ApiToken) -> impl Future<Output = laravel::Result<Vec<Subject>>> + Send {
+            let everyday = !token.can(WRITE);
+            async move {
+                let mut hidden = self.hidden_in_audit().await?;
+                if everyday {
+                    let others = User::query()
+                        .filter(User::is_admin.eq(true) & User::id.ne(self.id))
+                        .get()
+                        .await?;
+                    hidden.extend(others.iter().map(Subject::of));
+                }
+                Ok(hidden)
+            }
         }
     }
 

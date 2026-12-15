@@ -8,10 +8,12 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use laravel::prelude::*;
+use laravel_rust_api_tokens::ApiToken;
 use laravel_rust_mcp_access::{Called, Effect, McpHolder, McpRequest, SwitchedOn, Tool, arguments};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+use crate::Subject;
 use crate::actor::{Actor, act_as};
 use crate::listing::{self, AuditFilter};
 use crate::shown::{self, Choice, ShownEntry};
@@ -28,6 +30,10 @@ use crate::viewer::{AuditTerm, AuditViewer, allowed};
 ///     fn audit_viewer(&self) -> Option<&User> {
 ///         Some(self)
 ///     }
+///
+///     fn hidden_through(&self, _: &ApiToken) -> impl Future<Output = laravel::Result<Vec<Subject>>> + Send {
+///         self.hidden_in_audit()
+///     }
 /// }
 /// ```
 pub trait AuditHolder: McpHolder {
@@ -37,6 +43,25 @@ pub trait AuditHolder: McpHolder {
     /// The person behind the token; none for a holder who is no person, such as a service account, whom the tools
     /// answer "not found".
     fn audit_viewer(&self) -> Option<&Self::Viewer>;
+
+    /// The accounts and records whose entries a client with `token` doesn't see: those the person doesn't see
+    /// ([`AuditViewer::hidden_in_audit`]), and those the token keeps from them besides, as when the application holds
+    /// a token to less than its holder reaches. Asked once on each call of a tool; required, so that each application
+    /// decides what its tokens see, as `McpHolder::may_reach` decides what they reach.
+    ///
+    /// ```ignore
+    /// fn hidden_through(&self, token: &ApiToken) -> impl Future<Output = laravel::Result<Vec<Subject>>> + Send {
+    ///     async move {
+    ///         let mut hidden = self.hidden_in_audit().await?;
+    ///         if !token.can(Area::Administration.ability()) {
+    ///             let others = User::query().filter(User::is_super_admin.eq(true) & User::id.ne(self.id)).get().await?;
+    ///             hidden.extend(others.iter().map(Subject::of));
+    ///         }
+    ///         Ok(hidden)
+    ///     }
+    /// }
+    /// ```
+    fn hidden_through(&self, token: &ApiToken) -> impl Future<Output = laravel::Result<Vec<Subject>>> + Send;
 
     /// A tool's description in the holder's language: the person's translation, or the English without one.
     fn describe(&self, term: AuditTerm<'_>) -> String {
@@ -155,14 +180,16 @@ impl Action {
         }
     }
 
-    /// Asks for the right first, then reads the arguments, then does what the page does.
-    async fn run<H: AuditHolder>(self, holder: &H, input: Value) -> laravel::Result<Value> {
+    /// Asks for the right first, then reads the arguments, then does what the page does, without what the token keeps
+    /// from its holder.
+    async fn run<H: AuditHolder>(self, holder: &H, input: Value, token: &ApiToken) -> laravel::Result<Value> {
         let viewer = holder.audit_viewer().or_abort(404)?;
         allowed(viewer).await?;
         match self {
             Action::List => {
                 let filter: AuditFilter = arguments(input).await?;
-                let found = listing::list(viewer, &filter).await?;
+                let hidden = holder.hidden_through(token).await?;
+                let found = listing::listed(&filter, &hidden).await?;
                 let next = found.next_cursor();
                 answer(&Listed {
                     entries: found
@@ -177,7 +204,8 @@ impl Action {
             }
             Action::Show => {
                 let entry: Entry = arguments(input).await?;
-                let found = listing::find(viewer, entry.id.unwrap_or_default()).await?;
+                let hidden = holder.hidden_through(token).await?;
+                let found = listing::found(entry.id.unwrap_or_default(), &hidden).await?;
                 answer(&ShownEntry::of(viewer, found, None))
             }
         }
@@ -214,8 +242,8 @@ impl<H: AuditHolder> Tool<H> for AuditTool<H> {
         }
     }
 
-    fn call<'a>(&'a self, user: &'a H, arguments: Value, _: &'a McpRequest) -> Called<'a> {
-        Box::pin(self.action.run(user, arguments))
+    fn call<'a>(&'a self, user: &'a H, arguments: Value, request: &'a McpRequest) -> Called<'a> {
+        Box::pin(self.action.run(user, arguments, request.token()))
     }
 
     fn is_switched_on(&self) -> SwitchedOn<'_> {

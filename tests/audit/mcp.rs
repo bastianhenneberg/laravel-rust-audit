@@ -304,3 +304,44 @@ async fn entries_about_a_hidden_account_are_not_there_in_the_tools(app: Applicat
 
     Ok(())
 }
+
+// The token can keep more from its holder than the person doesn't see: an everyday one doesn't show the other
+// administrators' entries, which the same person sees through a token that writes and on the pages.
+#[laravel::test(app = create_mcp)]
+async fn an_everyday_token_doesnt_see_what_its_holder_keeps_from_it(app: Application) -> laravel::Result<()> {
+    let ada = User::admin().await?;
+    let bea = create!(User {
+        name: "Bea",
+        email: "bea@example.com",
+        password: "secret",
+        is_admin: true
+    })
+    .await?;
+    let about_bea: i64 = db::table("audit_entries")
+        .filter(db::col("subject_id").eq(bea.id.to_string()))
+        .value("id")
+        .await?
+        .unwrap_or_default();
+    let labels = |listed: &Value| -> Vec<Value> {
+        listed["structuredContent"]["entries"]
+            .as_array()
+            .map_or_default(|entries| entries.iter().map(|entry| entry["subject"]["label"].clone()).collect())
+    };
+
+    let everyday = token(&ada).await?;
+    let listed = call(&app, &everyday, "audit_entries_list", json!({})).await;
+    assert_eq!(labels(&listed), [json!("Ada")], "{listed}");
+    let shown = call(&app, &everyday, "audit_entry_show", json!({ "id": about_bea })).await;
+    assert_eq!(shown["content"][0]["text"], json!(NOT_FOUND), "{shown}");
+
+    let writing = writing_token(&ada).await?;
+    let listed = call(&app, &writing, "audit_entries_list", json!({})).await;
+    assert_eq!(labels(&listed), [json!("Bea"), json!("Ada")], "{listed}");
+    let shown = call(&app, &writing, "audit_entry_show", json!({ "id": about_bea })).await;
+    assert_eq!(shown["isError"], json!(false), "{shown}");
+
+    let on_the_page = laravel_rust_audit::list(&ada, &AuditFilter::default()).await?;
+    assert_eq!(on_the_page.items().len(), 2);
+
+    Ok(())
+}
