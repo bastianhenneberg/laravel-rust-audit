@@ -253,6 +253,10 @@ pub fn routes<U: AuditViewer>(route: &mut Router) {
         });
 }
 
-#[cfg(doctest)]
+#[cfg(all(doctest, feature = "mcp"))]
 #[doc = include_str!("../README.md")]
 struct ReadmeDoctests;
+
+#[cfg(all(doctest, feature = "mcp"))]
+#[doc = include_str!("../README.de.md")]
+struct LiesMichDoctests;

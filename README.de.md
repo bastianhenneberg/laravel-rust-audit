@@ -6,11 +6,20 @@ Dies ist ein Community-Paket. Es wird nicht von Laravel erstellt, gepflegt oder 
 
 **Frühe Version.** Dieses Paket ist jung, seine API kann sich bis 1.0 noch ändern. Die Versionen folgen semver: Eine Änderung, die bestehenden Code bricht, kommt mit einer neuen Minor-Version (0.x) und einem Eintrag in CHANGELOG.md. Es ist bereits in einer echten Anwendung im Einsatz. Sicherheitslücken bitte vertraulich melden, wie in [SECURITY.md](https://github.com/bastianhenneberg/laravel-rust-audit/blob/main/SECURITY.md) beschrieben.
 
-```rust,ignore
+```rust,no_run
 use laravel_rust_audit::AuditServiceProvider;
 
+# fn example() { laravel::Application::configure().with_providers(|providers| {
 providers.add(AuditServiceProvider::<User>::new().audit::<User>().audit::<Team>());
+# }).with_routing(|routing, _| {
 routing.web(|route| route.prefix("/admin").group(laravel_rust_audit::routes::<User>));
+# }); }
+# #[laravel::model::model] #[derive(laravel::auth::Authenticatable)] struct User { id: i64, #[auth(username)] name: String, email: String, #[serde(skip)] password: laravel::hash::PasswordHash, #[serde(skip)] remember_token: Option<laravel::auth::RememberToken>, is_active: bool, is_super_admin: bool }
+# impl laravel_rust_audit::Auditable for User { fn audit_label(&self) -> String { String::new() } fn audited() -> laravel_rust_audit::Audited<Self> { laravel_rust_audit::Audited::columns() } }
+# impl laravel_rust_audit::AuditViewer for User { async fn may_read_audit(&self) -> laravel::Result<bool> { Ok(true) } }
+# #[laravel::model::model] struct Team { id: i64, name: String }
+# impl laravel_rust_audit::Auditable for Team { fn audit_label(&self) -> String { String::new() } fn audited() -> laravel_rust_audit::Audited<Self> { laravel_rust_audit::Audited::columns() } }
+# fn main() {}
 ```
 
 - **Jede beobachtete Änderung, mit ihrer Transaktion.** Anlegen, Ändern und Löschen eines genannten Models schreibt einen Eintrag in der Transaktion, die die Änderung macht; in `db::transaction` bleiben Änderung und Eintrag zusammen oder werden zusammen zurückgerollt. Änderungen, die nachweisbar sein müssen, gehören in eine (siehe [Grenzen](#grenzen)).
@@ -51,12 +60,13 @@ npx shadcn@latest add badge button
 
 ## 2. Provider registrieren
 
-```rust,ignore
+```rust,no_run
 use laravel::prelude::*;
 use laravel_rust_audit::{Action, AuditServiceProvider};
 
 pub const MODULE_SWITCHED: Action = Action::new("modules.switched");
 
+# fn example() {
 Application::configure().with_providers(|providers| {
     providers.add(
         AuditServiceProvider::<User>::new()
@@ -65,6 +75,13 @@ Application::configure().with_providers(|providers| {
             .actions(&[MODULE_SWITCHED]),
     );
 });
+# }
+# #[laravel::model::model] #[derive(laravel::auth::Authenticatable)] struct User { id: i64, #[auth(username)] name: String, email: String, #[serde(skip)] password: laravel::hash::PasswordHash, #[serde(skip)] remember_token: Option<laravel::auth::RememberToken>, is_active: bool, is_super_admin: bool }
+# impl laravel_rust_audit::Auditable for User { fn audit_label(&self) -> String { String::new() } fn audited() -> laravel_rust_audit::Audited<Self> { laravel_rust_audit::Audited::columns() } }
+# impl laravel_rust_audit::AuditViewer for User { async fn may_read_audit(&self) -> laravel::Result<bool> { Ok(true) } }
+# #[laravel::model::model] struct Team { id: i64, name: String }
+# impl laravel_rust_audit::Auditable for Team { fn audit_label(&self) -> String { String::new() } fn audited() -> laravel_rust_audit::Audited<Self> { laravel_rust_audit::Audited::columns() } }
+# fn main() {}
 ```
 
 `User` ist der Nutzertyp, der das Protokoll liest und sich an den Seiten anmeldet.
@@ -90,7 +107,7 @@ Das legt `audit_entries` an.
 
 `AuditViewer` für den Nutzertyp umsetzen. Das Protokoll fragt ihn auf jeder Seite, in jeder Funktion und jedem Werkzeug zuerst, damit der Entzug des Rechts sofort wirkt. Er nimmt einen Nutzer mit einer `i64`-ID (`Authenticatable<Id = i64>`), wie die Einträge sie speichern: Eine Anwendung aus `laravel new --rust` hat `u64`-IDs, die PostgreSQL ohnehin nicht vorzeichenlos speichern kann, also dem Model `i64` geben:
 
-```rust,ignore
+```rust,no_run
 use laravel_rust_audit::{AuditTerm, AuditViewer};
 use laravel_rust_localization::trans;
 
@@ -107,17 +124,30 @@ impl AuditViewer for User {
         }
     }
 }
+# mod laravel_rust_localization { pub fn trans(key: &str) -> String { key.to_owned() } }
+# enum Permission { AuditView }
+# impl User { async fn has_permission(&self, _: Permission) -> laravel::Result<bool> { Ok(true) } }
+# #[laravel::model::model] #[derive(laravel::auth::Authenticatable)] struct User { id: i64, #[auth(username)] name: String, email: String, #[serde(skip)] password: laravel::hash::PasswordHash, #[serde(skip)] remember_token: Option<laravel::auth::RememberToken>, is_active: bool, is_super_admin: bool }
+# impl laravel_rust_audit::Auditable for User { fn audit_label(&self) -> String { String::new() } fn audited() -> laravel_rust_audit::Audited<Self> { laravel_rust_audit::Audited::columns() } }
+# fn main() {}
 ```
 
 Eine Anwendung, die manche Konten vor den anderen verbirgt, etwa ihre Super-Admins, sagt das mit `hidden_in_audit`: Ein Eintrag über eines von ihnen, oder einer, den ein Konto unter ihnen geschrieben hat, fehlt diesem Leser in der Liste und auf der Seite des Eintrags, als gäbe es ihn nicht; die Werkzeuge lassen weg, was `AuditHolder::hidden_through` nennt, das davon ausgeht. Das Protokoll fragt das auf jeder Seite einmal; ohne die Methode ist nichts verborgen.
 
-```rust,ignore
+```rust,no_run
+# use laravel::prelude::*;
+# use laravel_rust_audit::{AuditViewer, Subject};
+# impl AuditViewer for User { async fn may_read_audit(&self) -> laravel::Result<bool> { Ok(true) }
 fn hidden_in_audit(&self) -> impl Future<Output = laravel::Result<Vec<Subject>>> + Send {
     async move {
         let hidden = User::query().filter(User::is_super_admin.eq(true) & User::id.ne(self.id)).get().await?;
         Ok(hidden.iter().map(Subject::of).collect())
     }
 }
+# }
+# #[laravel::model::model] #[derive(laravel::auth::Authenticatable)] struct User { id: i64, #[auth(username)] name: String, email: String, #[serde(skip)] password: laravel::hash::PasswordHash, #[serde(skip)] remember_token: Option<laravel::auth::RememberToken>, is_active: bool, is_super_admin: bool }
+# impl laravel_rust_audit::Auditable for User { fn audit_label(&self) -> String { String::new() } fn audited() -> laravel_rust_audit::Audited<Self> { laravel_rust_audit::Audited::columns() } }
+# fn main() {}
 ```
 
 `translate` gibt eine Aktion, eine Art von Datensatz, eine Spalte oder die Beschreibung eines Werkzeugs in der Sprache des Lesers, unter den Schlüsseln `audit.actions.<aktion>`, `audit.kinds.<art>`, `audit.fields.<art>.<feld>` und `audit.mcp.<werkzeug>`. Ohne schreibt das Protokoll die Namen auf Englisch aus: aus `is_super_admin` wird `Is super admin`.
@@ -126,7 +156,10 @@ Zwei weitere Begriffe lassen einen Eintrag Schlüssel statt Wörter speichern, d
 
 - `AuditTerm::Value { kind, field, value }`, für jeden Textwert einer Spalte und jeden Text einer Liste, etwa ein Recht `crm.contacts.view` oder einen Zustand `read_only`, unter `audit.values.<art>.<feld>.<wert>`. Ohne eigene Übersetzung erscheint ein Wert, wie er gespeichert ist, wie Namen auch; gleiche den Begriff ab, um die gespeicherten Schlüssel in Worten zu sagen:
 
-  ```rust,ignore
+  ```rust,no_run
+  # use laravel_rust_audit::{AuditTerm, AuditViewer};
+  # use laravel_rust_localization::trans;
+  # impl AuditViewer for User { async fn may_read_audit(&self) -> laravel::Result<bool> { Ok(true) }
   fn translate(&self, term: AuditTerm<'_>) -> String {
       // `permission_label` steht für das Nachschlagen der Anwendung, das die Wörter eines Rechts zu seinem Namen findet.
       if let AuditTerm::Value { field: "permissions", value, .. } = term
@@ -135,7 +168,14 @@ Zwei weitere Begriffe lassen einen Eintrag Schlüssel statt Wörter speichern, d
           return trans(label);
       }
       // ...die Schlüssel oben, wie bisher.
+  #     term.english()
   }
+  # }
+  # fn permission_label(name: &str) -> Option<&'static str> { (name == "audit.view").then_some("permissions.audit_view") }
+  # mod laravel_rust_localization { pub fn trans(key: &str) -> String { key.to_owned() } }
+  # #[laravel::model::model] #[derive(laravel::auth::Authenticatable)] struct User { id: i64, #[auth(username)] name: String, email: String, #[serde(skip)] password: laravel::hash::PasswordHash, #[serde(skip)] remember_token: Option<laravel::auth::RememberToken>, is_active: bool, is_super_admin: bool }
+  # impl laravel_rust_audit::Auditable for User { fn audit_label(&self) -> String { String::new() } fn audited() -> laravel_rust_audit::Audited<Self> { laravel_rust_audit::Audited::columns() } }
+  # fn main() {}
   ```
 
 - `AuditTerm::Context(name)`, für die Namen dessen, was ein Eintrag neben seinen Änderungen über `with` festhält, unter `audit.context.<name>`; ohne Übersetzung ausgeschrieben, `batch_id` als `Batch id`.
@@ -146,7 +186,7 @@ Einen als Wert gespeicherten Zeitpunkt, etwa einen Ablauf, zeigen die Seiten wie
 
 `Auditable` für jedes beobachtete Model umsetzen: den Namen, den das Protokoll für einen Datensatz zeigt, und die Spalten, die es aufzeichnet.
 
-```rust,ignore
+```rust,no_run
 use laravel_rust_audit::{Auditable, Audited};
 
 impl Auditable for User {
@@ -162,16 +202,24 @@ impl Auditable for User {
             .masked(User::password)
     }
 }
+# #[laravel::model::model] #[derive(laravel::auth::Authenticatable)] struct User { id: i64, #[auth(username)] name: String, email: String, #[serde(skip)] password: laravel::hash::PasswordHash, #[serde(skip)] remember_token: Option<laravel::auth::RememberToken>, is_active: bool, is_super_admin: bool }
+# fn main() {}
 ```
 
 Eine Spalte mit Werten braucht einen Typ, der sich serialisieren lässt; ein Geheimnis wie `PasswordHash` des Frameworks tut das nicht und kommt mit `masked` hinein. Das Protokoll nennt ein Model über seinen Morph-Namen (`#[model(morph = "...")]`, sonst der Name des Structs in snake_case) und seinen Schlüssel.
 
 Wo die Seiten liegen und hinter welchem Präfix, entscheidet die Anwendung:
 
-```rust,ignore
+```rust,no_run
+# fn example() { laravel::Application::configure().with_routing(|routing, _| {
 routing.web(|route| {
     route.prefix("/admin").group(laravel_rust_audit::routes::<User>);
 });
+# }); }
+# #[laravel::model::model] #[derive(laravel::auth::Authenticatable)] struct User { id: i64, #[auth(username)] name: String, email: String, #[serde(skip)] password: laravel::hash::PasswordHash, #[serde(skip)] remember_token: Option<laravel::auth::RememberToken>, is_active: bool, is_super_admin: bool }
+# impl laravel_rust_audit::Auditable for User { fn audit_label(&self) -> String { String::new() } fn audited() -> laravel_rust_audit::Audited<Self> { laravel_rust_audit::Audited::columns() } }
+# impl laravel_rust_audit::AuditViewer for User { async fn may_read_audit(&self) -> laravel::Result<bool> { Ok(true) } }
+# fn main() {}
 ```
 
 Unter dem gewählten Präfix liegen `/audit` (die Einträge, neueste zuerst, 50 je Seite) und `/audit/{audit_entry}` (ein Eintrag). Gäste schicken sie über `Authenticate` des Frameworks zur Anmeldung, allen, denen `may_read_audit` es verwehrt, antworten sie mit `404`. Wer JSON verlangt, bekommt JSON, mit oder ohne `ui`.
@@ -195,23 +243,34 @@ Aus eigenem Code tun `laravel_rust_audit::activate()`, `deactivate()` und `is_ac
 
 Was keine Model-Änderung ist, schreibt die Anwendung selbst, mit einer angemeldeten Aktion:
 
-```rust,ignore
+```rust,no_run
 use laravel_rust_audit::{Subject, audit};
 
+# async fn example() -> laravel::Result<()> {
 audit(MODULE_SWITCHED)
     .on(Subject::named("module", "crm").labeled("CRM"))
     .changed("active", false, true)
     .with("reason", "trial")
     .await?;
+# Ok(()) }
+# const MODULE_SWITCHED: laravel_rust_audit::Action = laravel_rust_audit::Action::new("modules.switched");
+# fn main() {}
 ```
 
 `on` nimmt auch ein Model (`.on(&team)`). `changed` hält den alten und neuen Wert eines Felds fest, `masked` nur, dass es sich geändert hat; ein Feld, dessen Name nach einem Geheimnis aussieht (`password`, `token`, `api_key`, `recovery_codes`, …), wird von selbst maskiert. `with` fügt Zusammenhang hinzu. In den Werten von `changed` und `with` behält, in jeder Tiefe, ein Feld mit einem solchen Namen `[removed]` statt seines Werts. Eine nicht angemeldete Aktion zu schreiben schlägt fehl.
 
 Welche Namen nach einem Geheimnis aussehen, ist die Liste, die alle Laravel-for-Rust-Pakete teilen. Die eigenen der Anwendung nennt `.secret_names(..)` am Provider: Teile von Namen, die hier auch Geheimnisse sind, und Namen, die nur so aussehen, etwa `password_reset` für ein Ja oder Nein:
 
-```rust,ignore
+```rust,no_run
+# use laravel_rust_audit::{AuditServiceProvider, SecretNames};
+# fn example() { let _ =
 AuditServiceProvider::<User>::new()
     .secret_names(SecretNames::default().also(["iban"]).except(["password_reset"]))
+# ; }
+# #[laravel::model::model] #[derive(laravel::auth::Authenticatable)] struct User { id: i64, #[auth(username)] name: String, email: String, #[serde(skip)] password: laravel::hash::PasswordHash, #[serde(skip)] remember_token: Option<laravel::auth::RememberToken>, is_active: bool, is_super_admin: bool }
+# impl laravel_rust_audit::Auditable for User { fn audit_label(&self) -> String { String::new() } fn audited() -> laravel_rust_audit::Audited<Self> { laravel_rust_audit::Audited::columns() } }
+# impl laravel_rust_audit::AuditViewer for User { async fn may_read_audit(&self) -> laravel::Result<bool> { Ok(true) } }
+# fn main() {}
 ```
 
 Ein Schreiben per Abfrage löst kein Model-Ereignis aus, das Protokoll sieht es also nicht von selbst. Lass es stattdessen
@@ -225,9 +284,12 @@ die keinen Datensatz ändert, schreibt keinen Eintrag, und wie viele Datensätze
 Anweisungen je 500 davon, nicht eine je Datensatz. Auf MySQL und MariaDB können sich zwei solche Änderungen an denselben
 Zeilen verklemmen; die Datenbank beendet dann eine, und die läuft von vorn, bis zu dreimal insgesamt.
 
-```rust,ignore
+```rust,no_run
+# use laravel::prelude::*;
+# use laravel::model::update;
 use laravel_rust_audit::{delete_many, update_many};
 
+# async fn example() -> laravel::Result<()> {
 let deleted = delete_many(User::query().filter(User::is_active.eq(false)))
     .with("reason", "inactive for two years")
     .await?;
@@ -236,6 +298,12 @@ let archived = update_many(Post::query().filter(Post::published_at.is_null()), |
     update!(drafts { archived: true })
 })
 .await?;
+# let _ = (deleted, archived); Ok(()) }
+# #[laravel::model::model] #[derive(laravel::auth::Authenticatable)] struct User { id: i64, #[auth(username)] name: String, email: String, #[serde(skip)] password: laravel::hash::PasswordHash, #[serde(skip)] remember_token: Option<laravel::auth::RememberToken>, is_active: bool, is_super_admin: bool }
+# impl laravel_rust_audit::Auditable for User { fn audit_label(&self) -> String { String::new() } fn audited() -> laravel_rust_audit::Audited<Self> { laravel_rust_audit::Audited::columns() } }
+# #[laravel::model::model] struct Post { id: i64, published_at: Option<laravel::time::Timestamp>, archived: bool }
+# impl laravel_rust_audit::Auditable for Post { fn audit_label(&self) -> String { String::new() } fn audited() -> laravel_rust_audit::Audited<Self> { laravel_rust_audit::Audited::columns() } }
+# fn main() {}
 ```
 
 `update_many` gibt seiner Closure eine Abfrage für bis zu 500 der gesperrten Datensätze auf einmal und schreibt einen
@@ -248,20 +316,31 @@ Für SQL, an dem das Protokoll keinen Teil hat, lies die Zeilen, die es zurückg
 `audit_deleted(&user)` und `audit_updated(&before, &after)` für eine einzelne Zeile, mit jeder Spalte, deren Wert sich
 unterscheidet.
 
-```rust,ignore
+```rust,no_run
+# use laravel::db;
 use laravel_rust_audit::audit_deleted_many;
 
+# async fn example() -> laravel::Result<()> {
 let gone = db::query!("DELETE FROM users WHERE is_active = false RETURNING *")
     .select_as::<User>()
     .await?;
 audit_deleted_many(&gone).with("reason", "cleanup").await?;
+# Ok(()) }
+# #[laravel::model::model] #[derive(laravel::auth::Authenticatable)] struct User { id: i64, #[auth(username)] name: String, email: String, #[serde(skip)] password: laravel::hash::PasswordHash, #[serde(skip)] remember_token: Option<laravel::auth::RememberToken>, is_active: bool, is_super_admin: bool }
+# impl laravel_rust_audit::Auditable for User { fn audit_label(&self) -> String { String::new() } fn audited() -> laravel_rust_audit::Audited<Self> { laravel_rust_audit::Audited::columns() } }
+# fn main() {}
 ```
 
 Das Lesen eines Datensatzes, das die Anwendung festhalten will, etwa ein Export oder ein Support-Blick in ein fremdes
 Konto, ist ein Eintrag der eingebauten Aktion `read`: Er nennt, wer welchen Datensatz gelesen hat, nie, was darin steht.
 
-```rust,ignore
+```rust,no_run
+# async fn example(customer: User) -> laravel::Result<()> {
 laravel_rust_audit::audit_read(&customer).with("reason", "export").await?;
+# Ok(()) }
+# #[laravel::model::model] #[derive(laravel::auth::Authenticatable)] struct User { id: i64, #[auth(username)] name: String, email: String, #[serde(skip)] password: laravel::hash::PasswordHash, #[serde(skip)] remember_token: Option<laravel::auth::RememberToken>, is_active: bool, is_super_admin: bool }
+# impl laravel_rust_audit::Auditable for User { fn audit_label(&self) -> String { String::new() } fn audited() -> laravel_rust_audit::Audited<Self> { laravel_rust_audit::Audited::columns() } }
+# fn main() {}
 ```
 
 ### Was andere Pakete ändern
@@ -273,7 +352,7 @@ der Eintrag in der Transaktion des Pakets geschrieben und mit der Änderung beha
 ihn mit `audit`; der Listener läuft dort, wo die Änderung gemacht wurde, also nennt der Eintrag, wer gehandelt hat, auch
 über ein Token. Die Pakete hängen nicht vom Protokoll ab und das Protokoll nicht von ihnen.
 
-```rust,ignore
+```rust,no_run
 use laravel::event::{Event, listener};
 use laravel_rust_audit::{Action, Subject, audit};
 use laravel_rust_permissions::events::RoleUpdated;
@@ -285,6 +364,11 @@ pub async fn role_updated(event: Event<RoleUpdated>) -> laravel::Result<()> {
         .changed("name", &event.before.name, &event.after.name)
         .await
 }
+# mod laravel_rust_permissions { pub mod events {
+#     #[derive(Debug, Clone, laravel::event::Event)] pub struct RoleUpdated { pub role_id: i64, pub before: RoleState, pub after: RoleState }
+#     #[derive(Debug, Clone)] pub struct RoleState { pub name: String }
+# } }
+# fn main() {}
 ```
 
 ## Wer gehandelt hat
@@ -301,11 +385,15 @@ pub async fn role_updated(event: Event<RoleUpdated>) -> laravel::Result<()> {
 
 Das Framework verrät nicht, welcher Befehl läuft; ein Befehl, der seinen Namen im Protokoll haben will, sagt ihn, wie es `audit:enable` und `audit:disable` tun. Code, der einen Aufrufer anders anmeldet, etwa über ein API-Token außerhalb von MCP, nennt ihn genauso. Die Varianten mit Feldern entstehen über ihre Funktionen, weil sie Felder dazubekommen können:
 
-```rust,ignore
+```rust,no_run
 use laravel_rust_audit::{Actor, act_as};
 
+# fn example(user: User, token: laravel_rust_api_tokens::ApiToken) {
 act_as(&Actor::console("users:import"));
 act_as(&Actor::token("user", user.id, &user.name, token.id, &token.name));
+# }
+# #[laravel::model::model] #[derive(laravel::auth::Authenticatable)] struct User { id: i64, #[auth(username)] name: String, email: String, #[serde(skip)] password: laravel::hash::PasswordHash, #[serde(skip)] remember_token: Option<laravel::auth::RememberToken>, is_active: bool, is_super_admin: bool }
+# fn main() {}
 ```
 
 Kontoarten sind Morph-Namen von Models; `guest`, `console`, `schedule` und `system` sind vergeben. Ein Eintrag, der ein Konto einer solchen Art nennt oder einer, die nicht aus 1 bis 32 Kleinbuchstaben, Ziffern und `_` besteht, schlägt fehl.
@@ -351,13 +439,26 @@ Mit `mcp` liefert `laravel_rust_audit::mcp::tools(area)` die Werkzeuge des Proto
 
 Jedes Werkzeug der Anwendung geht durch `mcp::attributed`, damit, was ein Werkzeug ändert, als Änderung des Token-Inhabers mit dem Token festgehalten wird statt als die eines Gasts:
 
-```rust,ignore
+```rust,no_run
+# use laravel_rust_mcp_access::McpAccessServiceProvider;
+# fn example(tools: Vec<std::sync::Arc<dyn laravel_rust_mcp_access::Tool<User>>>) { let _ =
 McpAccessServiceProvider::new(laravel_rust_audit::mcp::attributed(tools))
+# ; }
+# #[derive(Clone, Copy, Debug, PartialEq, Eq)] enum Area { Admin }
+# impl laravel_rust_mcp_access::McpArea for Area { const ALL: &'static [Self] = &[Area::Admin]; fn ability(self) -> laravel_rust_api_tokens::Ability { laravel_rust_api_tokens::Ability::new("admin", "Administration") } }
+# #[laravel::model::model] #[derive(laravel::auth::Authenticatable)] struct User { id: i64, #[auth(username)] name: String, email: String, #[serde(skip)] password: laravel::hash::PasswordHash, #[serde(skip)] remember_token: Option<laravel::auth::RememberToken>, is_active: bool, is_super_admin: bool }
+# impl laravel_rust_audit::Auditable for User { fn audit_label(&self) -> String { String::new() } fn audited() -> laravel_rust_audit::Audited<Self> { laravel_rust_audit::Audited::columns() } }
+# impl laravel_rust_audit::AuditViewer for User { async fn may_read_audit(&self) -> laravel::Result<bool> { Ok(true) } }
+# impl laravel_rust_api_tokens::HasApiTokens for User { type Key = i64; async fn find_token_holder(_: &str, _: i64) -> laravel::Result<Option<Self>> { Ok(None) } fn token_holder_id(&self) -> i64 { self.id } async fn may_use_tokens(&self) -> laravel::Result<bool> { Ok(true) } async fn may_grant(&self, _: &laravel_rust_api_tokens::Ability) -> laravel::Result<bool> { Ok(true) } }
+# impl laravel_rust_mcp_access::McpHolder for User { type Area = Area; fn holder_name(&self) -> String { self.name.clone() } async fn may_use_mcp(&self) -> laravel::Result<bool> { Ok(true) } async fn may_reach(&self, _: Area, _: laravel_rust_mcp_access::Reach<'_>) -> laravel::Result<bool> { Ok(true) } }
+# fn main() {}
 ```
 
 Der Token-Inhaber nennt über `AuditHolder` die Person hinter einem Token und was ein Token ihr über das hinaus vorenthält, was sie ohnehin nicht sieht. Ein Inhaber, der keine Person ist, etwa ein Dienstkonto, findet nichts:
 
-```rust,ignore
+```rust,no_run
+# use laravel::prelude::*;
+# use laravel_rust_mcp_access::McpArea;
 use laravel_rust_api_tokens::ApiToken;
 use laravel_rust_audit::mcp::AuditHolder;
 use laravel_rust_audit::{AuditViewer, Subject};
@@ -379,8 +480,19 @@ impl AuditHolder for User {
     }
 }
 
+# fn example() {
 let mut tools = my_tools();
 tools.extend(laravel_rust_audit::mcp::tools::<User>(Area::Admin));
+# }
+# fn my_tools() -> Vec<std::sync::Arc<dyn laravel_rust_mcp_access::Tool<User>>> { Vec::new() }
+# #[derive(Clone, Copy, Debug, PartialEq, Eq)] enum Area { Admin }
+# impl laravel_rust_mcp_access::McpArea for Area { const ALL: &'static [Self] = &[Area::Admin]; fn ability(self) -> laravel_rust_api_tokens::Ability { laravel_rust_api_tokens::Ability::new("admin", "Administration") } }
+# #[laravel::model::model] #[derive(laravel::auth::Authenticatable)] struct User { id: i64, #[auth(username)] name: String, email: String, #[serde(skip)] password: laravel::hash::PasswordHash, #[serde(skip)] remember_token: Option<laravel::auth::RememberToken>, is_active: bool, is_super_admin: bool }
+# impl laravel_rust_audit::Auditable for User { fn audit_label(&self) -> String { String::new() } fn audited() -> laravel_rust_audit::Audited<Self> { laravel_rust_audit::Audited::columns() } }
+# impl laravel_rust_audit::AuditViewer for User { async fn may_read_audit(&self) -> laravel::Result<bool> { Ok(true) } }
+# impl laravel_rust_api_tokens::HasApiTokens for User { type Key = i64; async fn find_token_holder(_: &str, _: i64) -> laravel::Result<Option<Self>> { Ok(None) } fn token_holder_id(&self) -> i64 { self.id } async fn may_use_tokens(&self) -> laravel::Result<bool> { Ok(true) } async fn may_grant(&self, _: &laravel_rust_api_tokens::Ability) -> laravel::Result<bool> { Ok(true) } }
+# impl laravel_rust_mcp_access::McpHolder for User { type Area = Area; fn holder_name(&self) -> String { self.name.clone() } async fn may_use_mcp(&self) -> laravel::Result<bool> { Ok(true) } async fn may_reach(&self, _: Area, _: laravel_rust_mcp_access::Reach<'_>) -> laravel::Result<bool> { Ok(true) } }
+# fn main() {}
 ```
 
 Jedes Werkzeug fragt `may_read_audit`, bevor es seine Argumente liest, und antwortet allen, die nicht lesen dürfen, mit „nicht gefunden“. Es lässt die Einträge über das weg, was `hidden_through` für das Token nennt, mit dem es aufgerufen wird: Ein Token, das weniger darf als sein Inhaber, etwa ein Alltags-Token ohne den Bereich der Verwaltung, sieht nicht, was die Person auf den Seiten sieht. `hidden_through` hat keinen Standard, damit jede Anwendung entscheidet, was ihre Tokens sehen. `audit_entries_list` nimmt die Filter der Seite und antwortet mit `entries`, `next` (der `cursor` der nächsten Seite), `query` und `actions`; `audit_entry_show` nimmt eine `id`. Die Beschreibungen der Werkzeuge sind `AuditTerm::Tool`-Begriffe, die `AuditHolder::describe` übersetzt, ohne Weiteres über `translate` der Person; wer es überschreibt, beschreibt sie auch einem Dienstkonto in seiner Sprache.
