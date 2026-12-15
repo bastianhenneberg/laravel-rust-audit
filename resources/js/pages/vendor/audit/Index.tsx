@@ -93,7 +93,7 @@ export default function Index({ entries, pages, query, actions, index }: PagePro
                                 href={withQuery(index, { ...query, subject: entry.subject.reference })}
                                 className="grid min-w-0 gap-0.5 underline-offset-4 hover:underline"
                             >
-                                <span className="font-medium wrap-anywhere">{isolated(entry.subject.label)}</span>
+                                <span className="font-medium break-words">{isolated(entry.subject.label)}</span>
                                 <span className="text-xs text-muted-foreground">
                                     {entry.subject.kind_label}
                                     <span className="sm:hidden"> · {entry.action_label}</span>
@@ -111,7 +111,7 @@ export default function Index({ entries, pages, query, actions, index }: PagePro
                             entry.actor_reference ? (
                                 <Link
                                     href={withQuery(index, { ...query, actor: entry.actor_reference })}
-                                    className="wrap-anywhere underline-offset-4 hover:underline"
+                                    className="break-words underline-offset-4 hover:underline"
                                 >
                                     {actorName(entry.actor)}
                                 </Link>
