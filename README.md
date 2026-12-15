@@ -522,7 +522,7 @@ After `cargo update`, run `laravel audit:ui` with `ui`, so the pages in `resourc
 
 Raise this dependency to `0.10`, with `mcp` together with `laravel-rust-mcp-access` 0.10 and every other package of
 the application that runs on it. With `mcp`, your `AuditHolder` adds `hidden_through`: what the log's tools leave out
-for a token besides `hidden_in_audit`, which they leave out themselves. `Subject::labelled` is gone: call `labeled`. CHANGELOG.md lists every step.
+for a token besides `hidden_in_audit`, which they leave out themselves. The deprecated alias of `Subject::labeled` is gone: call `labeled`. CHANGELOG.md lists every step.
 
 ### From 0.8 to 0.9
 
