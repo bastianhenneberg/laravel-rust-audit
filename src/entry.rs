@@ -190,13 +190,6 @@ impl Subject {
         self
     }
 
-    /// The same, shown as `label`: the earlier name of [`labeled`](Subject::labeled).
-    #[deprecated(since = "0.9.0", note = "use `labeled`")]
-    #[must_use]
-    pub fn labelled(self, label: impl Into<String>) -> Self {
-        self.labeled(label)
-    }
-
     /// The subject as `kind:key`, the way the log's `subject` filter takes it.
     #[must_use]
     pub fn reference(&self) -> String {

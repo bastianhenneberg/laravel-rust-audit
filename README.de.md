@@ -527,7 +527,7 @@ Nach `cargo update` mit `ui` `laravel audit:ui` ausführen, damit die Seiten in 
 
 Diese Abhängigkeit auf `0.10` heben, mit `mcp` zusammen mit `laravel-rust-mcp-access` 0.10 und jedem anderen Paket der
 Anwendung, das darauf läuft. Mit `mcp` ergänzt der `AuditHolder` `hidden_through`: was die Werkzeuge des Protokolls für
-ein Token weglassen, mindestens `hidden_in_audit`. CHANGELOG.md nennt jeden Schritt.
+ein Token weglassen, mindestens `hidden_in_audit`. `Subject::labelled` ist entfernt: `labeled` aufrufen. CHANGELOG.md nennt jeden Schritt.
 
 ### Von 0.8 auf 0.9
 
