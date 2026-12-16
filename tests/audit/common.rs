@@ -378,7 +378,8 @@ pub mod mcp {
             }
         }
 
-        /// An everyday token doesn't see the modules either, nor what a service account did. Typo misspells the second kind.
+        /// An everyday token doesn't see the modules either, nor what a service account did. Typo misspells the second
+        /// kind.
         fn hidden_kinds_through(&self, token: &ApiToken) -> Vec<Kind> {
             if self.name == "Typo" {
                 return vec![Kind::named("module"), Kind::named("Service")];

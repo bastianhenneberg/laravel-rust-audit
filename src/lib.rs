@@ -11,8 +11,8 @@
 //! inside `db::transaction`, a change and its entry are kept or rolled back together; outside one the change is
 //! stored first. A change of many records by a query, which fires no model event, runs through [`delete_many`] or
 //! [`update_many`]: an entry for each record, as one batch. What isn't a model write, such as a setting, the
-//! application writes with [`audit`]. Entries name who acted ([`Actor`]), keep only the columns the model names, and are kept for
-//! 365 days unless the application chooses otherwise.
+//! application writes with [`audit`]. Entries name who acted ([`Actor`]), keep only the columns the model names, and
+//! are kept for 365 days unless the application chooses otherwise.
 //!
 //! ```ignore
 //! use laravel::prelude::*;

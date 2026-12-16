@@ -103,8 +103,8 @@ impl Kind {
     }
 
     /// A kind that is no model, which the application names itself, as in [`Subject::named`], such as `module`. Take a
-    /// model's kind from [`Kind::of`], which the compiler checks. `guest`, `console`, `schedule` and `system` are what an
-    /// entry stores for an actor who is no account: naming one hides everything guests, commands, scheduled tasks or
+    /// model's kind from [`Kind::of`], which the compiler checks. `guest`, `console`, `schedule` and `system` are what
+    /// an entry stores for an actor who is no account: naming one hides everything guests, commands, scheduled tasks or
     /// the system did.
     #[must_use]
     pub fn named(kind: &'static str) -> Self {
