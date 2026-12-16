@@ -253,10 +253,7 @@ pub fn routes<U: AuditViewer>(route: &mut Router) {
         });
 }
 
+// The README's examples need an application, so they compile without running, and with the MCP tools.
+#[doc = include_str!("../docs/readme-examples.md")]
 #[cfg(all(doctest, feature = "mcp"))]
-#[doc = include_str!("../README.md")]
-struct ReadmeDoctests;
-
-#[cfg(all(doctest, feature = "mcp"))]
-#[doc = include_str!("../README.de.md")]
-struct LiesMichDoctests;
+struct ReadmeExamples;
