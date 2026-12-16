@@ -278,10 +278,10 @@ A write by query fires no model event, so the log doesn't see it by itself. Run 
 exactly those, and write an entry for each record, all in one transaction. Each entry keeps every column the model
 names, as for a single record, and the query's condition as SQL with placeholders under `condition`, never the values
 bound to it. All entries of one such change share a batch (`batch.id`, and `batch.records`, the number of records it
-changed and so of its entries), which the pages, the tools and `audit:list --batch` narrow down to. A change that
-changes no record writes no entry, and however many records it matches, it takes a few statements for each 500 of
-them, not one for each. On MySQL and MariaDB two such changes on the same rows can deadlock; the database then ends
-one, and it runs again from the start, up to three times in all.
+changed and so of its entries; to a reader who doesn't see some of them, only those they see), which the pages, the
+tools and `audit:list --batch` narrow down to. A change that changes no record writes no entry, and however many records
+it matches, it takes a few statements for each 500 of them, not one for each. On MySQL and MariaDB two such changes on
+the same rows can deadlock; the database then ends one, and it runs again from the start, up to three times in all.
 
 ```rust,no_run
 # use laravel::prelude::*;
@@ -456,7 +456,7 @@ Your token holder names the person behind a token through `AuditHolder`, and wha
 # use laravel::prelude::*;
 # use laravel_rust_mcp_access::McpArea;
 use laravel_rust_api_tokens::ApiToken;
-use laravel_rust_audit::mcp::AuditHolder;
+use laravel_rust_audit::mcp::{AuditHolder, Kind};
 use laravel_rust_audit::Subject;
 
 impl AuditHolder for User {
@@ -473,6 +473,13 @@ impl AuditHolder for User {
         let others = User::query().filter(User::is_super_admin.eq(true) & User::id.ne(self.id)).get().await?;
         Ok(others.iter().map(Subject::of).collect())
     }
+
+    fn hidden_kinds_through(&self, token: &ApiToken) -> Vec<Kind> {
+        if token.can(Area::Admin.ability()) {
+            return Vec::new();
+        }
+        vec![Kind::of::<Role>(), Kind::named("module")]
+    }
 }
 
 # fn example() {
@@ -480,6 +487,7 @@ let mut tools = my_tools();
 tools.extend(laravel_rust_audit::mcp::tools::<User>(Area::Admin));
 # }
 # fn my_tools() -> Vec<std::sync::Arc<dyn laravel_rust_mcp_access::Tool<User>>> { Vec::new() }
+# #[laravel::model::model] struct Role { id: i64, name: String }
 # #[derive(Clone, Copy, Debug, PartialEq, Eq)] enum Area { Admin }
 # impl laravel_rust_mcp_access::McpArea for Area { const ALL: &'static [Self] = &[Area::Admin]; fn ability(self) -> laravel_rust_api_tokens::Ability { laravel_rust_api_tokens::Ability::new("admin", "Administration") } }
 # #[laravel::model::model] #[derive(laravel::auth::Authenticatable)] struct User { id: i64, #[auth(username)] name: String, email: String, #[serde(skip)] password: laravel::hash::PasswordHash, #[serde(skip)] remember_token: Option<laravel::auth::RememberToken>, is_active: bool, is_super_admin: bool }
@@ -490,7 +498,7 @@ tools.extend(laravel_rust_audit::mcp::tools::<User>(Area::Admin));
 # fn main() {}
 ```
 
-Each tool asks `may_read_audit` before it reads its arguments and answers "not found" to anyone who may not read. It leaves out the entries the person doesn't see on the pages (`hidden_in_audit`), which no token can show, and besides those about what `hidden_through` names for the token it is called with: a token held to less than its holder, such as an everyday one without the administration's area, sees less than the person. `hidden_through` has no default, so that every application decides what its tokens see. `audit_entries_list` takes the filters of the page and answers `entries`, `next` (the `cursor` of the following page), `query` and `actions`; `audit_entry_show` takes an `id`. The tools' descriptions are `AuditTerm::Tool` terms, which `AuditHolder::describe` translates, by default through the person's `translate`; override it to describe them to a service account in its language too.
+Each tool asks `may_read_audit` before it reads its arguments and answers "not found" to anyone who may not read. It leaves out the entries the person doesn't see on the pages (`hidden_in_audit`), which no token can show, and besides those about what `hidden_through` names for the token it is called with: a token held to less than its holder, such as an everyday one without the administration's area, sees less than the person. `hidden_through` has no default, so that every application decides what its tokens see. A token that doesn't reach a whole kind of records, such as the roles of an area it isn't given, names the kind in `hidden_kinds_through` rather than each of its records in `hidden_through`: the tools leave out every entry about a record of that kind and every entry an account of that kind made, at the same cost however many there are. `Kind::of::<Role>()` is a model's kind by its morph name, which the compiler checks; `Kind::named` is for a kind that is no model, as in `Subject::named`; a kind that can't be one, such as `Module`, fails the tool rather than hide nothing. Without it a token keeps no kind back. `audit_entries_list` takes the filters of the page and answers `entries`, `next` (the `cursor` of the following page), `query` and `actions`; `audit_entry_show` takes an `id`. The tools' descriptions are `AuditTerm::Tool` terms, which `AuditHolder::describe` translates, by default through the person's `translate`; override it to describe them to a service account in its language too.
 
 ## The routes
 
@@ -571,7 +579,7 @@ adds `audit.actions.read` to each language.
 - **A model on a connection of its own.** `delete_many` and `update_many` lock and change its rows in a transaction on that connection. The entries go to the log's connection, in a transaction of their own, as the change's last step before it commits: a failed write undoes the change, but the two don't commit as one, and should the change fail to commit after that, its entries stay.
 - **Locks, not predicates.** `delete_many` and `update_many` lock the rows a query matches; a row inserted meanwhile that would match isn't changed. The rows stay locked until the whole change is written, and their keys and entries stay in memory until then: for many thousands of records, split the query. Postgres sorts the rows before it locks them, so two changes on the same rows wait for each other. MySQL and MariaDB lock in the order of the index the condition reads, so two of them can deadlock; the one the database ends runs again, up to three times in all, and fails after that. SQLite has no row locks: there a transaction whose rows another connection changed fails when it writes.
 - **Only a transaction makes it atomic.** Inside `db::transaction` an entry is kept or rolled back with its change. Outside one the framework stores the change before the entry is written; should writing the entry fail, the change stays without it, and the caller still gets the error. Wrap writes that must be on record in a transaction.
-- **Hidden accounts are hidden by their entries, not by their name.** `hidden_in_audit` leaves out the entries about a hidden account and those it made. An entry about something else that names one in its label, its changes or its context stays, and a batch still counts the records of the entries left out: a reader may see two entries of a change of three records.
+- **Hidden accounts are hidden by their entries, not by their name.** `hidden_in_audit` leaves out the entries about a hidden account and those it made. An entry about something else that names one in its label, its changes or its context stays.
 - **Only what happened.** Refused attempts are not written; the framework's and your logs have those.
 - **Signing in and acting in one request.** The account is noted when the request starts, so what a request does right after signing someone in counts as a guest's.
 - **Other ways in name their caller themselves.** In the `api` group outside MCP, the log knows a token's caller only once the code behind the guard calls `act_as`; until then an entry names a guest. A command names itself the same way.

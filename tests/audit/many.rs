@@ -429,3 +429,40 @@ async fn the_rows_are_locked_in_the_order_of_their_keys_before_they_change(_app:
 
     Ok(())
 }
+
+// A change counts only the records whose entries its reader sees, so that the count doesn't give away a hidden one;
+// counting them costs a query only when something is hidden.
+#[laravel::test(app = common::create)]
+async fn a_change_counts_only_the_records_its_reader_sees(_app: Application) -> laravel::Result<()> {
+    let ada = User::admin().await?;
+    let hal = User::hidden_admin().await?;
+    members(2).await?;
+    update_many(User::query().filter(User::id.ne(ada.id)), |others| {
+        update!(others { name: "Renamed" })
+    })
+    .await?;
+    let updated = AuditFilter {
+        action: Some("updated".to_owned()),
+        ..AuditFilter::default()
+    };
+    let records = |entries: &[AuditEntry]| -> Vec<Option<u64>> {
+        entries
+            .iter()
+            .map(|entry| entry.batch.as_ref().map(|batch| batch.records))
+            .collect()
+    };
+
+    let queries = common::counting_queries();
+    let for_ada = entries(&ada, &updated).await?;
+    let queries_for_ada = queries.swap(0, std::sync::atomic::Ordering::SeqCst);
+    let for_hal = entries(&hal, &updated).await?;
+    let queries_for_hal = queries.load(std::sync::atomic::Ordering::SeqCst);
+
+    assert_eq!(records(&for_ada), [Some(2), Some(2)]);
+    assert_eq!(records(&for_hal), [Some(3), Some(3), Some(3)]);
+    assert_eq!(queries_for_ada, queries_for_hal + 1);
+    let shown = laravel_rust_audit::find(&ada, for_ada[0].id).await?;
+    assert_eq!(shown.batch.map(|batch| batch.records), Some(2));
+
+    Ok(())
+}

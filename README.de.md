@@ -279,10 +279,11 @@ trifft, in der Reihenfolge ihrer Schlüssel, ändern genau diese und schreiben f
 einer Transaktion. Jeder Eintrag hält jede Spalte fest, die das Model nennt, wie bei einem einzelnen Datensatz, und die
 Bedingung der Abfrage als SQL mit Platzhaltern unter `condition`, nie die Werte dazu. Alle Einträge einer solchen
 Änderung gehören zu einer Massenänderung (`batch.id`, und `batch.records`, die Zahl der Datensätze, die sie geändert
-hat, und damit ihrer Einträge), auf die die Seiten, die Werkzeuge und `audit:list --batch` eingrenzen. Eine Änderung,
-die keinen Datensatz ändert, schreibt keinen Eintrag, und wie viele Datensätze sie auch trifft: Sie braucht einige
-Anweisungen je 500 davon, nicht eine je Datensatz. Auf MySQL und MariaDB können sich zwei solche Änderungen an denselben
-Zeilen verklemmen; die Datenbank beendet dann eine, und die läuft von vorn, bis zu dreimal insgesamt.
+hat, und damit ihrer Einträge; einem Leser, der einige davon nicht sieht, nur die, die er sieht), auf die die Seiten,
+die Werkzeuge und `audit:list --batch` eingrenzen. Eine Änderung, die keinen Datensatz ändert, schreibt keinen Eintrag,
+und wie viele Datensätze sie auch trifft: Sie braucht einige Anweisungen je 500 davon, nicht eine je Datensatz. Auf
+MySQL und MariaDB können sich zwei solche Änderungen an denselben Zeilen verklemmen; die Datenbank beendet dann eine,
+und die läuft von vorn, bis zu dreimal insgesamt.
 
 ```rust,no_run
 # use laravel::prelude::*;
@@ -460,7 +461,7 @@ Der Token-Inhaber nennt über `AuditHolder` die Person hinter einem Token und wa
 # use laravel::prelude::*;
 # use laravel_rust_mcp_access::McpArea;
 use laravel_rust_api_tokens::ApiToken;
-use laravel_rust_audit::mcp::AuditHolder;
+use laravel_rust_audit::mcp::{AuditHolder, Kind};
 use laravel_rust_audit::Subject;
 
 impl AuditHolder for User {
@@ -477,6 +478,13 @@ impl AuditHolder for User {
         let others = User::query().filter(User::is_super_admin.eq(true) & User::id.ne(self.id)).get().await?;
         Ok(others.iter().map(Subject::of).collect())
     }
+
+    fn hidden_kinds_through(&self, token: &ApiToken) -> Vec<Kind> {
+        if token.can(Area::Admin.ability()) {
+            return Vec::new();
+        }
+        vec![Kind::of::<Role>(), Kind::named("module")]
+    }
 }
 
 # fn example() {
@@ -484,6 +492,7 @@ let mut tools = my_tools();
 tools.extend(laravel_rust_audit::mcp::tools::<User>(Area::Admin));
 # }
 # fn my_tools() -> Vec<std::sync::Arc<dyn laravel_rust_mcp_access::Tool<User>>> { Vec::new() }
+# #[laravel::model::model] struct Role { id: i64, name: String }
 # #[derive(Clone, Copy, Debug, PartialEq, Eq)] enum Area { Admin }
 # impl laravel_rust_mcp_access::McpArea for Area { const ALL: &'static [Self] = &[Area::Admin]; fn ability(self) -> laravel_rust_api_tokens::Ability { laravel_rust_api_tokens::Ability::new("admin", "Administration") } }
 # #[laravel::model::model] #[derive(laravel::auth::Authenticatable)] struct User { id: i64, #[auth(username)] name: String, email: String, #[serde(skip)] password: laravel::hash::PasswordHash, #[serde(skip)] remember_token: Option<laravel::auth::RememberToken>, is_active: bool, is_super_admin: bool }
@@ -494,7 +503,7 @@ tools.extend(laravel_rust_audit::mcp::tools::<User>(Area::Admin));
 # fn main() {}
 ```
 
-Jedes Werkzeug fragt `may_read_audit`, bevor es seine Argumente liest, und antwortet allen, die nicht lesen dürfen, mit „nicht gefunden“. Es lässt die Einträge weg, die die Person auf den Seiten nicht sieht (`hidden_in_audit`), die kein Token zeigen kann, und dazu die über das, was `hidden_through` für das Token nennt, mit dem es aufgerufen wird: Ein Token, das weniger darf als sein Inhaber, etwa ein Alltags-Token ohne den Bereich der Verwaltung, sieht weniger als die Person. `hidden_through` hat keinen Standard, damit jede Anwendung entscheidet, was ihre Tokens sehen. `audit_entries_list` nimmt die Filter der Seite und antwortet mit `entries`, `next` (der `cursor` der nächsten Seite), `query` und `actions`; `audit_entry_show` nimmt eine `id`. Die Beschreibungen der Werkzeuge sind `AuditTerm::Tool`-Begriffe, die `AuditHolder::describe` übersetzt, ohne Weiteres über `translate` der Person; wer es überschreibt, beschreibt sie auch einem Dienstkonto in seiner Sprache.
+Jedes Werkzeug fragt `may_read_audit`, bevor es seine Argumente liest, und antwortet allen, die nicht lesen dürfen, mit „nicht gefunden“. Es lässt die Einträge weg, die die Person auf den Seiten nicht sieht (`hidden_in_audit`), die kein Token zeigen kann, und dazu die über das, was `hidden_through` für das Token nennt, mit dem es aufgerufen wird: Ein Token, das weniger darf als sein Inhaber, etwa ein Alltags-Token ohne den Bereich der Verwaltung, sieht weniger als die Person. `hidden_through` hat keinen Standard, damit jede Anwendung entscheidet, was ihre Tokens sehen. Ein Token, das eine ganze Art von Datensätzen nicht erreicht, etwa die Rollen eines Bereichs, den es nicht hat, nennt die Art in `hidden_kinds_through` statt jedes ihrer Datensätze in `hidden_through`: Die Werkzeuge lassen jeden Eintrag über einen Datensatz dieser Art und jeden, den ein Konto dieser Art gemacht hat, weg, gleich teuer, wie viele es auch sind. `Kind::of::<Role>()` ist die Art eines Models nach seinem Morph-Namen, die der Compiler prüft; `Kind::named` ist für eine Art, die kein Model ist, wie bei `Subject::named`; eine Art, die keine sein kann, etwa `Module`, lässt das Werkzeug scheitern, statt nichts zu verbergen. Ohne die Methode hält ein Token keine Art zurück. `audit_entries_list` nimmt die Filter der Seite und antwortet mit `entries`, `next` (der `cursor` der nächsten Seite), `query` und `actions`; `audit_entry_show` nimmt eine `id`. Die Beschreibungen der Werkzeuge sind `AuditTerm::Tool`-Begriffe, die `AuditHolder::describe` übersetzt, ohne Weiteres über `translate` der Person; wer es überschreibt, beschreibt sie auch einem Dienstkonto in seiner Sprache.
 
 ## Die Routen
 
@@ -577,7 +586,7 @@ selben Schritt auf `0.4`. Das Protokoll hat eine eingebaute Aktion mehr, `read`:
 - **Sperren, keine Bedingungen.** `delete_many` und `update_many` sperren die Zeilen, die eine Abfrage trifft; eine währenddessen eingefügte Zeile, die passen würde, bleibt unverändert. Die Zeilen bleiben gesperrt, bis die ganze Änderung geschrieben ist, und ihre Schlüssel und Einträge bleiben bis dahin im Speicher: Teile die Abfrage bei vielen Tausend Datensätzen. Postgres sortiert die Zeilen, bevor es sie sperrt, also warten zwei Änderungen an denselben Zeilen aufeinander. MySQL und MariaDB sperren in der Reihenfolge des Index, den die Bedingung liest, also können sich zwei davon verklemmen; die, die die Datenbank beendet, läuft von vorn, bis zu dreimal insgesamt, und schlägt danach fehl. SQLite hat keine Zeilensperren: Dort schlägt eine Transaktion fehl, wenn sie schreibt, nachdem eine andere Verbindung ihre Zeilen geändert hat.
 - **Nur eine Transaktion macht es atomar.** In `db::transaction` bleibt ein Eintrag mit seiner Änderung oder wird mit ihr zurückgerollt. Außerhalb speichert das Framework die Änderung, bevor der Eintrag geschrieben wird; schlägt das Schreiben des Eintrags fehl, bleibt die Änderung ohne ihn, und der Aufrufer bekommt trotzdem den Fehler. Änderungen, die nachweisbar sein müssen, in eine Transaktion legen.
 - **Nur, was geschehen ist.** Abgelehnte Versuche werden nicht geschrieben; die stehen in den Logs des Frameworks und der Anwendung.
-- **Verborgene Konten werden über ihre Einträge verborgen, nicht über ihren Namen.** `hidden_in_audit` lässt die Einträge über ein verborgenes Konto und die, die es gemacht hat, weg. Ein Eintrag über etwas anderes, der eines in seiner Bezeichnung, seinen Änderungen oder seinem Kontext nennt, bleibt, und eine Massenänderung zählt die Datensätze der weggelassenen Einträge mit: Ein Leser sieht womöglich zwei Einträge einer Änderung von drei Datensätzen.
+- **Verborgene Konten werden über ihre Einträge verborgen, nicht über ihren Namen.** `hidden_in_audit` lässt die Einträge über ein verborgenes Konto und die, die es gemacht hat, weg. Ein Eintrag über etwas anderes, der eines in seiner Bezeichnung, seinen Änderungen oder seinem Kontext nennt, bleibt.
 - **Anmelden und Handeln in einer Anfrage.** Das Konto wird zu Beginn der Anfrage festgehalten; was eine Anfrage direkt nach dem Anmelden tut, zählt als das eines Gasts.
 - **Andere Zugänge nennen ihren Aufrufer selbst.** In der Gruppe `api` außerhalb von MCP kennt das Protokoll den Aufrufer eines Tokens erst, wenn der Code hinter dem Guard `act_as` aufruft; bis dahin nennt ein Eintrag einen Gast. Ein Befehl nennt sich genauso.
 

@@ -7,6 +7,7 @@
 use std::marker::PhantomData;
 use std::sync::Arc;
 
+use laravel::model::Model;
 use laravel::prelude::*;
 use laravel_rust_api_tokens::ApiToken;
 use laravel_rust_mcp_access::{Called, Effect, McpHolder, McpRequest, SwitchedOn, Tool, arguments};
@@ -15,7 +16,8 @@ use serde_json::{Map, Value, json};
 
 use crate::Subject;
 use crate::actor::{Actor, act_as};
-use crate::listing::{self, AuditFilter};
+use crate::entry::kind_fault;
+use crate::listing::{self, AuditFilter, Hidden};
 use crate::shown::{self, Choice, ShownEntry};
 use crate::viewer::{AuditTerm, AuditViewer, allowed};
 
@@ -63,12 +65,48 @@ pub trait AuditHolder: McpHolder {
     /// ```
     fn hidden_through(&self, token: &ApiToken) -> impl Future<Output = laravel::Result<Vec<Subject>>> + Send;
 
+    /// The kinds of records whose entries a client with `token` doesn't see at all: an entry about a record of one of
+    /// them, or one an account of one of them made, is left out by the tools, however many there are. Name a kind here
+    /// rather than each of its records in [`hidden_through`](AuditHolder::hidden_through), as when a token doesn't
+    /// reach the area of the application that kind belongs to. Asked once on each call of a tool; none by default.
+    ///
+    /// ```ignore
+    /// fn hidden_kinds_through(&self, token: &ApiToken) -> Vec<Kind> {
+    ///     if token.can(Area::Notes.ability()) {
+    ///         return Vec::new();
+    ///     }
+    ///     vec![Kind::of::<Note>(), Kind::named("module")]
+    /// }
+    /// ```
+    fn hidden_kinds_through(&self, _token: &ApiToken) -> Vec<Kind> {
+        Vec::new()
+    }
+
     /// A tool's description in the holder's language: the person's translation, or the English without one.
     fn describe(&self, term: AuditTerm<'_>) -> String {
         match self.audit_viewer() {
             Some(viewer) => viewer.translate(term),
             None => term.english(),
         }
+    }
+}
+
+/// A kind of record the log's tools can leave out for a token, through [`AuditHolder::hidden_kinds_through`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Kind(&'static str);
+
+impl Kind {
+    /// The kind of the model `M`, by its morph name, as the log names its records.
+    #[must_use]
+    pub fn of<M: Model>() -> Self {
+        Self(M::META.morph)
+    }
+
+    /// A kind that is no model, which the application names itself, as in [`Subject::named`], such as `module`. Take a
+    /// model's kind from [`Kind::of`], which the compiler checks.
+    #[must_use]
+    pub fn named(kind: &'static str) -> Self {
+        Self(kind)
     }
 }
 
@@ -268,10 +306,23 @@ struct Entry {
 }
 
 /// What a client with `token` doesn't see: what the person doesn't see, and what the token keeps from them besides.
-async fn hidden<H: AuditHolder>(holder: &H, viewer: &H::Viewer, token: &ApiToken) -> laravel::Result<Vec<Subject>> {
-    let mut hidden = viewer.hidden_in_audit().await?;
-    hidden.extend(holder.hidden_through(token).await?);
-    Ok(hidden)
+///
+/// A kind that can't name one fails the call rather than hide nothing.
+async fn hidden<H: AuditHolder>(holder: &H, viewer: &H::Viewer, token: &ApiToken) -> laravel::Result<Hidden> {
+    let mut subjects = viewer.hidden_in_audit().await?;
+    subjects.extend(holder.hidden_through(token).await?);
+    let kinds: Vec<&'static str> = holder
+        .hidden_kinds_through(token)
+        .into_iter()
+        .map(|kind| kind.0)
+        .collect();
+    for kind in &kinds {
+        if let Some(fault) = kind_fault(kind) {
+            return Err(laravel::Error::msg(format!("the hidden audit kind `{kind}` {fault}")));
+        }
+    }
+
+    Ok(Hidden { subjects, kinds })
 }
 
 fn answer(value: &impl Serialize) -> laravel::Result<Value> {

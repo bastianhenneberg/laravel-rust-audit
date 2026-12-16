@@ -1,13 +1,16 @@
 //! The log's tools for MCP clients: for the same people as the pages, with the same answers.
 
+use std::sync::{Arc, Mutex};
+
 use laravel::db;
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
-use laravel_rust_audit::{Actor, AuditFilter};
+use laravel_rust_audit::mcp::Kind;
+use laravel_rust_audit::{Actor, AuditFilter, Subject, act_as, audit};
 use serde_json::Value;
 
-use crate::common::User;
-use crate::common::mcp::{call, create_mcp, rpc, token, writing_token};
+use crate::common::mcp::{SERVICE_ACCOUNT, call, create_mcp, rpc, token, writing_token};
+use crate::common::{MODULE_SWITCHED, User};
 
 const NOT_FOUND: &str = "[mcp-access.not_found] Not found.";
 
@@ -371,6 +374,202 @@ async fn a_token_that_keeps_nothing_back_still_doesnt_show_what_the_person_doesn
 
     let on_the_page = laravel_rust_audit::list(&ada, &AuditFilter::default()).await?;
     assert_eq!(on_the_page.items().len(), labels.len());
+
+    Ok(())
+}
+
+/// The subjects of the entries a tool listed, as `kind:key`, newest first.
+fn subjects(listed: &Value) -> Vec<String> {
+    listed["structuredContent"]["entries"]
+        .as_array()
+        .map_or_default(|entries| {
+            entries
+                .iter()
+                .filter_map(|entry| entry["subject"]["reference"].as_str().map(str::to_owned))
+                .collect()
+        })
+}
+
+async fn switch_module(key: &str) -> laravel::Result<()> {
+    audit(MODULE_SWITCHED)
+        .on(Subject::named("module", key))
+        .changed("active", false, true)
+        .await
+}
+
+async fn newest_entry() -> laravel::Result<i64> {
+    Ok(db::table("audit_entries")
+        .order_by(db::col("id").desc())
+        .value("id")
+        .await?
+        .unwrap_or_default())
+}
+
+// An everyday token keeps the modules and the service accounts from its holder as whole kinds: an entry about one, or
+// one an account of that kind made, isn't there for it, in the list, filtered, or on its own.
+#[laravel::test(app = create_mcp)]
+async fn a_token_doesnt_see_the_kinds_its_holder_keeps_from_it(app: Application) -> laravel::Result<()> {
+    let mut ada = User::admin().await?;
+    switch_module("crm").await?;
+    let about_a_module = newest_entry().await?;
+    act_as(&Actor::account(SERVICE_ACCOUNT, 7, "Deploy bot"));
+    update!(ada { name: "Ada Lovelace" }).await?;
+    let made_by_a_service_account = newest_entry().await?;
+
+    let everyday = token(&ada).await?;
+    let listed = call(&app, &everyday, "audit_entries_list", json!({})).await;
+    assert_eq!(subjects(&listed), [format!("user:{}", ada.id)], "{listed}");
+    for arguments in [
+        json!({ "subject": "module:crm" }),
+        json!({ "actor": "service_account:7" }),
+    ] {
+        let filtered = call(&app, &everyday, "audit_entries_list", arguments).await;
+        assert_eq!(filtered["structuredContent"]["entries"], json!([]), "{filtered}");
+    }
+    for id in [about_a_module, made_by_a_service_account] {
+        let shown = call(&app, &everyday, "audit_entry_show", json!({ "id": id })).await;
+        assert_eq!(shown["content"][0]["text"], json!(NOT_FOUND), "{shown}");
+    }
+
+    let writing = writing_token(&ada).await?;
+    let listed = call(&app, &writing, "audit_entries_list", json!({})).await;
+    assert_eq!(
+        subjects(&listed),
+        [
+            format!("user:{}", ada.id),
+            "module:crm".to_owned(),
+            format!("user:{}", ada.id)
+        ],
+        "{listed}"
+    );
+    for id in [about_a_module, made_by_a_service_account] {
+        let shown = call(&app, &writing, "audit_entry_show", json!({ "id": id })).await;
+        assert_eq!(shown["isError"], json!(false), "{shown}");
+    }
+
+    Ok(())
+}
+
+// A kind is left out by its name, not by its records: twenty thousand of them cost the list no more queries than one,
+// where naming each record would run into the database's limit of bound parameters.
+#[laravel::test(app = create_mcp)]
+async fn a_hidden_kind_costs_the_same_however_many_records_it_has(app: Application) -> laravel::Result<()> {
+    let ada = User::admin().await?;
+    switch_module("crm").await?;
+    let everyday = token(&ada).await?;
+    let ran = Arc::new(Mutex::new(Vec::new()));
+    let noted = Arc::clone(&ran);
+    db::listen(move |query| noted.lock().unwrap().push(query.sql.clone()));
+    // Only what the list reads counts: the rate limiter's counter in the cache table and the token's last use are
+    // written as the clock turns.
+    let listed_once = async || {
+        ran.lock().unwrap().clear();
+        let listed = call(&app, &everyday, "audit_entries_list", json!({})).await;
+        let queries = ran
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|sql| sql.starts_with("select") && !sql.contains("cache"))
+            .count();
+        (subjects(&listed), queries)
+    };
+    let (with_one, queries_with_one) = listed_once().await;
+
+    let modules: Vec<String> = (0..20_000).map(|module| module.to_string()).collect();
+    for keys in modules.chunks(1_000) {
+        let rows: Vec<_> = keys
+            .iter()
+            .map(|key| {
+                db::values! {
+                    occurred_at: laravel::time::Timestamp::now(),
+                    action: "modules.switched",
+                    subject_type: "module",
+                    subject_id: key.as_str(),
+                    subject_label: key.as_str(),
+                    actor_type: "system",
+                    changes: json!([]),
+                }
+            })
+            .collect();
+        db::table("audit_entries").insert(rows).await?;
+    }
+    let (with_many, queries_with_many) = listed_once().await;
+
+    assert_eq!(with_many, with_one);
+    assert_eq!(with_many, [format!("user:{}", ada.id)]);
+    assert_eq!(queries_with_many, queries_with_one);
+
+    Ok(())
+}
+
+// A kind that can't be one would hide nothing: the tool fails instead of showing what it was meant to keep back.
+#[laravel::test(app = create_mcp)]
+async fn a_misspelled_kind_fails_the_tool_rather_than_hide_nothing(app: Application) -> laravel::Result<()> {
+    let typo = create!(User {
+        name: "Typo",
+        email: "typo@example.com",
+        password: "secret",
+        is_admin: true
+    })
+    .await?;
+    switch_module("crm").await?;
+    let token = token(&typo).await?;
+
+    for (tool, arguments) in [
+        ("audit_entries_list", json!({})),
+        ("audit_entry_show", json!({ "id": newest_entry().await? })),
+    ] {
+        let answer = call(&app, &token, tool, arguments).await;
+        assert_eq!(answer["isError"], json!(true), "{answer}");
+        assert!(!answer.to_string().contains("module:crm"), "{answer}");
+    }
+
+    Ok(())
+}
+
+#[test]
+fn a_models_kind_is_its_morph_name() {
+    assert_eq!(Kind::of::<User>(), Kind::named("user"));
+}
+
+// An everyday token doesn't see the other administrators: a change of three records, one of them one, counts two.
+#[laravel::test(app = create_mcp)]
+async fn a_change_counts_only_the_records_a_token_sees(app: Application) -> laravel::Result<()> {
+    let ada = User::admin().await?;
+    create!(User {
+        name: "Bea",
+        email: "bea@example.com",
+        password: "secret",
+        is_admin: true
+    })
+    .await?;
+    User::member().await?;
+    create!(User {
+        name: "Cy",
+        email: "cy@example.com",
+        password: "secret"
+    })
+    .await?;
+    laravel_rust_audit::update_many(User::query().filter(User::id.ne(ada.id)), |others| {
+        update!(others { name: "Renamed" })
+    })
+    .await?;
+    let records = |found: &Value| -> Vec<Value> {
+        found["structuredContent"]["entries"]
+            .as_array()
+            .map_or_default(|entries| entries.iter().map(|entry| entry["batch"]["records"].clone()).collect())
+    };
+
+    let everyday = token(&ada).await?;
+    let listed = call(&app, &everyday, "audit_entries_list", json!({ "action": "updated" })).await;
+    assert_eq!(records(&listed), [json!(2), json!(2)], "{listed}");
+    let id = listed["structuredContent"]["entries"][0]["id"].clone();
+    let shown = call(&app, &everyday, "audit_entry_show", json!({ "id": id })).await;
+    assert_eq!(shown["structuredContent"]["batch"]["records"], json!(2), "{shown}");
+
+    let writing = writing_token(&ada).await?;
+    let listed = call(&app, &writing, "audit_entries_list", json!({ "action": "updated" })).await;
+    assert_eq!(records(&listed), [json!(3), json!(3), json!(3)], "{listed}");
 
     Ok(())
 }

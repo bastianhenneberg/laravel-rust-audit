@@ -64,7 +64,8 @@ export type AuditBatch = {
  */
 id: string, 
 /**
- * How many records it changed, which is how many entries it wrote: one for each.
+ * How many records it changed, which is how many entries it wrote: one for each. Listed or found for a reader
+ * who doesn't see some of them, how many of those they see.
  */
 records: number, };
 

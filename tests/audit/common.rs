@@ -287,7 +287,7 @@ pub mod mcp {
     use laravel::testing::prelude::*;
     use laravel_rust_api_tokens::{Abilities, Ability, ApiToken, ApiTokensServiceProvider, HasApiTokens, USER};
     use laravel_rust_audit::Subject;
-    use laravel_rust_audit::mcp::AuditHolder;
+    use laravel_rust_audit::mcp::{AuditHolder, Kind};
     use std::sync::Arc;
 
     use laravel::model::update;
@@ -377,7 +377,20 @@ pub mod mcp {
                 Ok(others.iter().map(Subject::of).collect())
             }
         }
+
+        /// An everyday token doesn't see the modules either, nor what a service account did. Typo misspells the kind.
+        fn hidden_kinds_through(&self, token: &ApiToken) -> Vec<Kind> {
+            if self.name == "Typo" {
+                return vec![Kind::named("Module")];
+            }
+            if token.can(WRITE) {
+                return Vec::new();
+            }
+            vec![Kind::named("module"), Kind::named(SERVICE_ACCOUNT)]
+        }
     }
+
+    pub const SERVICE_ACCOUNT: &str = "service_account";
 
     pub fn configure_mcp() -> ApplicationBuilder {
         configure()

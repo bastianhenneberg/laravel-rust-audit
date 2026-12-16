@@ -1,6 +1,9 @@
 //! Reading the log: newest first, narrowed down as the URL's query or a tool's arguments ask.
 
-use laravel::db::{self, Condition};
+use std::collections::HashMap;
+
+use laravel::db::{self, Condition, col};
+use laravel::model::Model;
 use laravel::pagination::CursorPaginator;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
@@ -143,6 +146,22 @@ pub(crate) struct Understood {
     to: Option<Date>,
 }
 
+/// What a reader doesn't see: the entries about any of `subjects` and those an account among them made, and the
+/// entries about a record of one of `kinds` and those an account of one of them made.
+#[derive(Debug, Default)]
+pub(crate) struct Hidden {
+    pub(crate) subjects: Vec<Subject>,
+    pub(crate) kinds: Vec<&'static str>,
+}
+
+impl Hidden {
+    fn condition(&self) -> Condition {
+        AuditRecord::subject_type.is_not_in(self.kinds.clone())
+            & AuditRecord::actor_type.is_not_in(self.kinds.clone())
+            & not_about(&self.subjects)
+    }
+}
+
 /// A page of the entries `filter` asks for, newest first, [`PER_PAGE`] to a page, for `viewer`: what the page lists,
 /// for an application's own uses.
 ///
@@ -151,22 +170,26 @@ pub(crate) struct Understood {
 /// `404` when `viewer` may not read the log, and when the database fails.
 pub async fn list(viewer: &impl AuditViewer, filter: &AuditFilter) -> laravel::Result<CursorPaginator<AuditEntry>> {
     allowed(viewer).await?;
-    let hidden = viewer.hidden_in_audit().await?;
+    let hidden = Hidden {
+        subjects: viewer.hidden_in_audit().await?,
+        ..Hidden::default()
+    };
 
     listed(filter, &hidden).await
 }
 
-/// A page of the entries `filter` asks for, without those about any of `hidden`, for someone who may read the log.
-pub(crate) async fn listed(filter: &AuditFilter, hidden: &[Subject]) -> laravel::Result<CursorPaginator<AuditEntry>> {
+/// A page of the entries `filter` asks for, without those `hidden` names, for someone who may read the log.
+pub(crate) async fn listed(filter: &AuditFilter, hidden: &Hidden) -> laravel::Result<CursorPaginator<AuditEntry>> {
     let found = AuditRecord::query()
-        .filter(filter.condition() & not_about(hidden))
+        .filter(filter.condition() & hidden.condition())
         .order_by(AuditRecord::occurred_at.desc())
         .order_by(AuditRecord::id.desc())
         .cursor_paginate(PER_PAGE)
         .cursor(filter.cursor.clone())
         .await?;
+    let shown = shown_of_batches(found.items(), hidden).await?;
 
-    Ok(found.map(AuditEntry::from))
+    Ok(found.map(|record| counted(record.into(), &shown)))
 }
 
 /// The newest `limit` entries `filter` asks for, for the console, which acts as the operator.
@@ -187,20 +210,52 @@ pub(crate) async fn newest(filter: &AuditFilter, limit: u64) -> laravel::Result<
 /// `404` when `viewer` may not read the log, or there is no such entry; and when the database fails.
 pub async fn find(viewer: &impl AuditViewer, id: i64) -> laravel::Result<AuditEntry> {
     allowed(viewer).await?;
-    let hidden = viewer.hidden_in_audit().await?;
+    let hidden = Hidden {
+        subjects: viewer.hidden_in_audit().await?,
+        ..Hidden::default()
+    };
 
     found(id, &hidden).await
 }
 
-/// The entry `id`, unless it is about one of `hidden`, for someone who may read the log.
-pub(crate) async fn found(id: i64, hidden: &[Subject]) -> laravel::Result<AuditEntry> {
+/// The entry `id`, unless `hidden` names it, for someone who may read the log.
+pub(crate) async fn found(id: i64, hidden: &Hidden) -> laravel::Result<AuditEntry> {
     let record = AuditRecord::query()
-        .filter(AuditRecord::id.eq(id) & not_about(hidden))
+        .filter(AuditRecord::id.eq(id) & hidden.condition())
         .first()
         .await?
         .or_abort(404)?;
+    let shown = shown_of_batches(std::slice::from_ref(&record), hidden).await?;
 
-    Ok(record.into())
+    Ok(counted(record.into(), &shown))
+}
+
+/// How many entries of each change of many records among `records` the reader sees, when `hidden` leaves some of them
+/// out: a hidden kind takes all entries of a change or none, as they are about one kind and made by one account, but
+/// a hidden record can take some. Nothing to count when no record is hidden or no entry is part of a change.
+async fn shown_of_batches(records: &[AuditRecord], hidden: &Hidden) -> laravel::Result<HashMap<String, i64>> {
+    let batches: Vec<&str> = records.iter().filter_map(|record| record.batch_id.as_deref()).collect();
+    if hidden.subjects.is_empty() || batches.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let counts = db::table(AuditRecord::META.table)
+        .select(("batch_id", col("*").count().alias("shown")))
+        .filter(AuditRecord::batch_id.is_in(batches) & hidden.condition())
+        .group_by(["batch_id"])
+        .get::<(String, i64)>()
+        .await?;
+
+    Ok(counts.into_iter().collect())
+}
+
+/// `entry`, its change of many records counted as `shown` says, if it says.
+fn counted(mut entry: AuditEntry, shown: &HashMap<String, i64>) -> AuditEntry {
+    if let Some(batch) = entry.batch.as_mut()
+        && let Some(count) = shown.get(&batch.id)
+    {
+        batch.records = u64::try_from(*count).unwrap_or_default();
+    }
+    entry
 }
 
 /// Leaves out the entries about any of `hidden`, and those an account among them made.
