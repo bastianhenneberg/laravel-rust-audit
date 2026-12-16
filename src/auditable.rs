@@ -39,7 +39,7 @@ pub trait Auditable: Model {
 
 /// The columns of a model the log records: some with their values, some only as changed.
 ///
-/// Columns are named by the model's typed columns (`User::email`), so a misspelt column doesn't compile. A column
+/// Columns are named by the model's typed columns (`User::email`), so a misspelled column doesn't compile. A column
 /// with its values must hold a type that serializes; a secret such as the framework's `PasswordHash` doesn't, and goes
 /// in with [`masked`](Audited::masked), which records that it changed and never what it holds.
 pub struct Audited<M> {
