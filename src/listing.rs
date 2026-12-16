@@ -1,6 +1,6 @@
 //! Reading the log: newest first, narrowed down as the URL's query or a tool's arguments ask.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use laravel::db::{self, Condition, col};
 use laravel::model::Model;
@@ -234,13 +234,13 @@ pub(crate) async fn found(id: i64, hidden: &Hidden) -> laravel::Result<AuditEntr
 /// out: a hidden kind takes all entries of a change or none, as they are about one kind and made by one account, but
 /// a hidden record can take some. Nothing to count when no record is hidden or no entry is part of a change.
 async fn shown_of_batches(records: &[AuditRecord], hidden: &Hidden) -> laravel::Result<HashMap<String, i64>> {
-    let batches: Vec<&str> = records.iter().filter_map(|record| record.batch_id.as_deref()).collect();
+    let batches: BTreeSet<&str> = records.iter().filter_map(|record| record.batch_id.as_deref()).collect();
     if hidden.subjects.is_empty() || batches.is_empty() {
         return Ok(HashMap::new());
     }
     let counts = db::table(AuditRecord::META.table)
         .select(("batch_id", col("*").count().alias("shown")))
-        .filter(AuditRecord::batch_id.is_in(batches) & hidden.condition())
+        .filter(AuditRecord::batch_id.is_in(Vec::from_iter(batches)) & hidden.condition())
         .group_by(["batch_id"])
         .get::<(String, i64)>()
         .await?;

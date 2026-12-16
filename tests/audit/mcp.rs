@@ -530,6 +530,7 @@ async fn a_misspelled_kind_fails_the_tool_rather_than_hide_nothing(app: Applicat
 #[test]
 fn a_models_kind_is_its_morph_name() {
     assert_eq!(Kind::of::<User>(), Kind::named("user"));
+    assert_eq!(Kind::of::<User>().as_str(), "user");
 }
 
 // An everyday token doesn't see the other administrators: a change of three records, one of them one, counts two.

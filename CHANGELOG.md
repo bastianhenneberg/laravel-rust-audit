@@ -3,6 +3,33 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.10.1 – 2026-12-16
+
+A token can keep whole kinds of records from its holder in the log's MCP tools, at the same cost however many records
+there are, and a change of many records counts only the records its reader sees.
+
+### Upgrading
+
+1. With `mcp`, name the kinds of each area a token doesn't reach in `hidden_kinds_through`, and drop their records
+   from `hidden_through`. An application that names every note there for a token without the notes' area names
+   `Kind::of::<Note>()` instead: naming each record makes the tools slower with every record and fails once they
+   outnumber the database's bound parameters. Take a model's kind from `Kind::of::<Model>()`, which the compiler checks,
+   not from a string; `Kind::named` is for a kind that is no model, such as `module`.
+2. With `ui`, run `laravel wayfinder:generate`: the comment on `AuditBatch.records` changed.
+
+### Added
+
+- `AuditHolder::hidden_kinds_through` and `mcp::Kind` (`Kind::of`, `Kind::named`, `as_str`): the tools leave out every
+  entry about a record of a kind a token doesn't see, and every entry an account of that kind made, with one condition
+  on the kind instead of one for each record. None by default. A kind that can't be one, such as `Module`, fails the
+  tool rather than hide nothing.
+
+### Fixed
+
+- `batch.records` counts only the records whose entries the reader sees, on the pages, in the JSON answers and in the
+  tools: before, a reader who didn't see one of a change's records could tell from the count that it was there. The
+  count costs a query only on a page with such a change when something is hidden.
+
 ## 0.10.0 – 2026-12-15
 
 The log's MCP tools leave out what a token keeps from its holder, the feature `mcp` runs on laravel-rust-mcp-access

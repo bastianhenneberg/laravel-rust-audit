@@ -92,7 +92,7 @@ pub trait AuditHolder: McpHolder {
 }
 
 /// A kind of record the log's tools can leave out for a token, through [`AuditHolder::hidden_kinds_through`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Kind(&'static str);
 
 impl Kind {
@@ -103,10 +103,18 @@ impl Kind {
     }
 
     /// A kind that is no model, which the application names itself, as in [`Subject::named`], such as `module`. Take a
-    /// model's kind from [`Kind::of`], which the compiler checks.
+    /// model's kind from [`Kind::of`], which the compiler checks. `guest`, `console`, `schedule` and `system` are what an
+    /// entry stores for an actor who is no account: naming one hides everything guests, commands, scheduled tasks or
+    /// the system did.
     #[must_use]
     pub fn named(kind: &'static str) -> Self {
         Self(kind)
+    }
+
+    /// The kind's name, such as `note`.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        self.0
     }
 }
 
@@ -314,7 +322,7 @@ async fn hidden<H: AuditHolder>(holder: &H, viewer: &H::Viewer, token: &ApiToken
     let kinds: Vec<&'static str> = holder
         .hidden_kinds_through(token)
         .into_iter()
-        .map(|kind| kind.0)
+        .map(Kind::as_str)
         .collect();
     for kind in &kinds {
         if let Some(fault) = kind_fault(kind) {
