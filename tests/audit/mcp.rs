@@ -521,6 +521,11 @@ async fn a_misspelled_kind_fails_the_tool_rather_than_hide_nothing(app: Applicat
     ] {
         let answer = call(&app, &token, tool, arguments).await;
         assert_eq!(answer["isError"], json!(true), "{answer}");
+        assert_eq!(
+            answer["content"][0]["text"],
+            json!("[mcp-access.failed] Something went wrong."),
+            "{answer}"
+        );
         assert!(!answer.to_string().contains("module:crm"), "{answer}");
     }
 
