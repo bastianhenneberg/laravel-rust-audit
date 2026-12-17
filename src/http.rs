@@ -36,7 +36,8 @@ impl<U: AuditViewer> Middleware for MayRead<U> {
     }
 }
 
-/// `GET /audit`: the entries, newest first, 50 to a page, narrowed down as [`AuditFilter`] reads the query.
+/// `GET /audit`: the entries, newest first, [`PER_PAGE`](crate::PER_PAGE) to a page, narrowed down as [`AuditFilter`]
+/// reads the query.
 ///
 /// # Errors
 ///

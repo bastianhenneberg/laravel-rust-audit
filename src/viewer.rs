@@ -2,7 +2,7 @@
 
 use laravel::auth::Authenticatable;
 
-use crate::{Auditable, Subject};
+use crate::{Auditable, PER_PAGE, Subject};
 
 /// The application's user, whom the log asks whether they may read it, and in whose language it names actions, kinds
 /// of records and columns.
@@ -124,13 +124,12 @@ impl AuditTerm<'_> {
             AuditTerm::Action("deleted") => "Deleted".to_owned(),
             AuditTerm::Action("read") => "Read".to_owned(),
             AuditTerm::Action("audit.switched") => "Audit log switched".to_owned(),
-            AuditTerm::Tool("audit_entries_list") => {
-                "The audit log: who changed what on which record and when, newest \
-                first, 50 to a page. Narrow it to one record (`subject`, as `kind:key` such as `user:5`), to what one \
-                account did (`actor`, as `kind:id`, or `guest`, `console`, `schedule` or `system`), to an action, to one change of \
-                many records (`batch`), or to days. `next` is the `cursor` of the following page."
-                    .to_owned()
-            }
+            AuditTerm::Tool("audit_entries_list") => format!(
+                "The audit log: who changed what on which record and when, newest first, {PER_PAGE} to a page. Narrow \
+                 it to one record (`subject`, as `kind:key` such as `user:5`), to what one account did (`actor`, as \
+                 `kind:id`, or `guest`, `console`, `schedule` or `system`), to an action, to one change of many records \
+                 (`batch`), or to days. `next` is the `cursor` of the following page."
+            ),
             AuditTerm::Tool("audit_entry_show") => {
                 "One entry of the audit log, with the old and new value of every column it recorded.".to_owned()
             }

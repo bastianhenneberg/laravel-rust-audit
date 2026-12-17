@@ -3,6 +3,12 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Changed
+
+- The description of the `audit_entries_list` tool takes its page size from `PER_PAGE`, so the two can't drift apart.
+
 ## 0.11.1 – 2026-12-17
 
 ### Fixed
