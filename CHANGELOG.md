@@ -9,6 +9,11 @@ All notable changes to this crate are documented here. The format follows
 
 - The description of the `audit_entries_list` tool takes its page size from `PER_PAGE`, so the two can't drift apart.
 
+### Documentation
+
+- `list` and `find` say that they know the account, not a token: a route or tool of the application's own that
+  answers to a token which may see less than its holder hides what the token keeps back itself.
+
 ## 0.11.1 – 2026-12-17
 
 ### Fixed

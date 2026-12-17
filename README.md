@@ -407,7 +407,7 @@ Each tool asks `may_read_audit` before it reads its arguments and answers "not f
 
 ## Without Inertia
 
-Leave the `ui` feature off: the same routes answer JSON for pages of your own (see [The routes](#the-routes)), and `laravel_rust_audit::list` and `find` return the entries as typed values, each asking `may_read_audit` and `hidden_in_audit` first. With `typescript` their types come as TypeScript too.
+Leave the `ui` feature off: the same routes answer JSON for pages of your own (see [The routes](#the-routes)), and `laravel_rust_audit::list` and `find` return the entries as typed values, each asking `may_read_audit` and `hidden_in_audit` first. They know the account, not a token: a route or tool of your own that answers to a token that may see less than its holder hides what the token keeps back itself, as the package's MCP tools do with `hidden_through` and `hidden_kinds_through`. With `typescript` their types come as TypeScript too.
 
 ## Updating
 

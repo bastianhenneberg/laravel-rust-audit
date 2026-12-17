@@ -412,7 +412,7 @@ Jedes Werkzeug fragt `may_read_audit`, bevor es seine Argumente liest, und antwo
 
 ## Ohne Inertia
 
-Das Feature `ui` weglassen: Dieselben Routen antworten JSON für eigene Seiten (siehe [Die Routen](#die-routen)), und `laravel_rust_audit::list` und `find` liefern die Einträge als Typen, jede fragt zuerst `may_read_audit` und `hidden_in_audit`. Mit `typescript` gibt es ihre Typen auch als TypeScript.
+Das Feature `ui` weglassen: Dieselben Routen antworten JSON für eigene Seiten (siehe [Die Routen](#die-routen)), und `laravel_rust_audit::list` und `find` liefern die Einträge als Typen, jede fragt zuerst `may_read_audit` und `hidden_in_audit`. Sie kennen das Konto, kein Token: Eine eigene Route oder ein eigenes Werkzeug, das einem Token antwortet, das weniger sehen darf als sein Inhaber, verbirgt selbst, was das Token zurückhält, so wie die MCP-Werkzeuge des Pakets mit `hidden_through` und `hidden_kinds_through`. Mit `typescript` gibt es ihre Typen auch als TypeScript.
 
 ## Aktualisieren
 
