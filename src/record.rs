@@ -18,7 +18,8 @@ use crate::entry::{self, FieldChange, Subject};
 /// that skips model events. A change by query goes through [`delete_many`](crate::delete_many) or
 /// [`update_many`](crate::update_many) instead. The entry names whoever acts in the request, command or job.
 ///
-/// ```ignore
+/// ```no_run
+/// # async fn example() -> laravel::Result<()> {
 /// use laravel_rust_audit::{Action, Subject, audit};
 ///
 /// pub const MODULE_SWITCHED: Action = Action::new("modules.switched");
@@ -27,6 +28,8 @@ use crate::entry::{self, FieldChange, Subject};
 ///     .on(Subject::named("module", "crm").labeled("CRM"))
 ///     .changed("enabled", false, true)
 ///     .await?;
+/// # Ok(()) }
+/// # fn main() {}
 /// ```
 #[must_use = "an entry is written only when it is awaited"]
 pub fn audit(action: Action) -> NewEntry {
@@ -39,11 +42,18 @@ pub fn audit(action: Action) -> NewEntry {
 /// [`delete_many`](crate::delete_many); many rows that SQL returns, through
 /// [`audit_deleted_many`](crate::audit_deleted_many).
 ///
-/// ```ignore
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/auditable.rs"));
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/viewer.rs"));
+/// # use laravel::db;
+/// # async fn example(id: i64) -> laravel::Result<()> {
 /// let gone = db::query!("DELETE FROM users WHERE id = {id} RETURNING *").select_as::<User>().await?;
 /// for user in &gone {
 ///     laravel_rust_audit::audit_deleted(user).await?;
 /// }
+/// # Ok(()) }
+/// # fn main() {}
 /// ```
 pub fn audit_deleted<M: Auditable>(model: &M) -> PendingEntry {
     PendingEntry::of(Action::DELETED, model, M::audited().deleted(model))
@@ -66,8 +76,16 @@ pub fn audit_updated<M: Auditable>(before: &M, after: &M) -> PendingEntry {
 /// For reading the application wants on record, such as an export or a support view of someone's account. It names
 /// who read it and the record, never what it holds; say why with [`with`](PendingEntry::with).
 ///
-/// ```ignore
+/// ```no_run
+/// # #[laravel::model::model] struct Customer { id: i64, name: String }
+/// # impl laravel_rust_audit::Auditable for Customer {
+/// #     fn audit_label(&self) -> String { self.name.clone() }
+/// #     fn audited() -> laravel_rust_audit::Audited<Self> { laravel_rust_audit::Audited::columns() }
+/// # }
+/// # async fn example(customer: Customer) -> laravel::Result<()> {
 /// laravel_rust_audit::audit_read(&customer).with("reason", "export").await?;
+/// # Ok(()) }
+/// # fn main() {}
 /// ```
 pub fn audit_read<M: Auditable>(model: &M) -> PendingEntry {
     PendingEntry::of(Action::READ, model, Vec::new())

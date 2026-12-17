@@ -31,10 +31,17 @@ const ATTEMPTS: u32 = 3;
 /// When the database ends the delete for a deadlock, as MySQL and MariaDB can for two changes on the same rows, it runs
 /// again from the start, up to three times in all.
 ///
-/// ```ignore
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/auditable.rs"));
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/viewer.rs"));
+/// # use laravel::prelude::*;
+/// # async fn example() -> laravel::Result<()> {
 /// let deleted = laravel_rust_audit::delete_many(User::query().filter(User::is_active.eq(false)))
 ///     .with("reason", "inactive for two years")
 ///     .await?;
+/// # let _ = deleted; Ok(()) }
+/// # fn main() {}
 /// ```
 pub fn delete_many<M: Auditable>(query: Builder<M>) -> DeleteMany<M> {
     DeleteMany {
@@ -52,13 +59,23 @@ pub fn delete_many<M: Auditable>(query: Builder<M>) -> DeleteMany<M> {
 /// in all.
 /// A masked column can't be compared; name it with [`masked`](UpdateMany::masked) when `update` sets it.
 ///
-/// ```ignore
+/// ```no_run
+/// # #[laravel::model::model] struct Post { id: i64, published_at: Option<laravel::time::Timestamp>, archived: bool }
+/// # impl laravel_rust_audit::Auditable for Post {
+/// #     fn audit_label(&self) -> String { String::new() }
+/// #     fn audited() -> laravel_rust_audit::Audited<Self> { laravel_rust_audit::Audited::columns() }
+/// # }
+/// # use laravel::prelude::*;
+/// # use laravel::model::update;
+/// # async fn example() -> laravel::Result<()> {
 /// let archived = laravel_rust_audit::update_many(
 ///     Post::query().filter(Post::published_at.is_null()),
 ///     |drafts| update!(drafts { archived: true }),
 /// )
 /// .with("reason", "drafts older than a year")
 /// .await?;
+/// # let _ = archived; Ok(()) }
+/// # fn main() {}
 /// ```
 pub fn update_many<M, F, W>(query: Builder<M>, update: F) -> UpdateMany<M, F>
 where
@@ -80,11 +97,18 @@ where
 /// For a delete the log runs no part of, such as SQL that returns the deleted rows. Each entry keeps every column the
 /// log records of its model; one statement writes a few hundred of them. Writes nothing for no models.
 ///
-/// ```ignore
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/auditable.rs"));
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/viewer.rs"));
+/// # use laravel::db;
+/// # async fn example() -> laravel::Result<()> {
 /// let deleted = db::query!("DELETE FROM users WHERE is_active = false RETURNING *")
 ///     .select_as::<User>()
 ///     .await?;
 /// laravel_rust_audit::audit_deleted_many(&deleted).with("reason", "cleanup").await?;
+/// # Ok(()) }
+/// # fn main() {}
 /// ```
 pub fn audit_deleted_many<M: Auditable>(models: &[M]) -> PendingBatch {
     let audited = M::audited();

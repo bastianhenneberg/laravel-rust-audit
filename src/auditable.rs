@@ -11,7 +11,8 @@ use serde_json::Value;
 /// such as `user`) and its key, and shows [`audit_label`](Auditable::audit_label), the name it had then, so an entry
 /// stays readable after the record is gone.
 ///
-/// ```ignore
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
 /// use laravel_rust_audit::{Auditable, Audited};
 ///
 /// impl Auditable for User {
@@ -27,6 +28,7 @@ use serde_json::Value;
 ///             .masked(User::password)
 ///     }
 /// }
+/// # fn main() {}
 /// ```
 pub trait Auditable: Model {
     /// The name the log shows for the record, such as a user's name.

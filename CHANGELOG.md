@@ -3,9 +3,20 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.11.0 – 2026-12-17
+
+Built on laravel-rust 0.4, which closes several request and WebSocket memory amplification paths.
+
+### Upgrading
+
+Requires laravel-rust 0.4. Raise `laravel-rust` to `0.4`, with `ui` `laravel-rust-wayfinder` to `0.4`, and with `mcp`
+`laravel-rust-mcp-access` to `0.11` and `laravel-rust-api-tokens` to `0.7` in the same step, and follow the
+"Upgrading" parts of their changelogs. Nothing in the package's API changes.
 
 ### Documentation
+
+- Every example in the API documentation compiles: the doctests build them against a user model and its MCP holder in
+  `docs/doctests`, in lines rustdoc hides, instead of skipping them.
 
 - The README shows only the code of its examples, without the lines starting with `#` that only the doctests need:
   `docs/readme-examples.md` has each example with what it needs around it, the doctests compile it, and

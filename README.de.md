@@ -24,14 +24,14 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_audit::routes::<Us
 ## Voraussetzungen
 
 - Rust 1.99 oder neuer
-- `laravel-rust` 0.3 mit einem Datenbanktreiber und der Tabelle `features` (`laravel::feature::table!()`), in der der Schalter des Protokolls liegt
+- `laravel-rust` 0.4 mit einem Datenbanktreiber und der Tabelle `features` (`laravel::feature::table!()`), in der der Schalter des Protokolls liegt
 - PostgreSQL, MySQL 8.4, MariaDB 11.8 oder SQLite; die Tests laufen auf allen vier
-- Mit `ui`: [`laravel-rust-wayfinder`](https://crates.io/crates/laravel-rust-wayfinder) 0.3 in der Anwendung, für die Typen der Seiten
+- Mit `ui`: [`laravel-rust-wayfinder`](https://crates.io/crates/laravel-rust-wayfinder) 0.4 in der Anwendung, für die Typen der Seiten
 
 | Feature | Standard | Was es tut |
 | --- | --- | --- |
 | `ui` | nein | Die Seiten, mit Inertia gerendert, ihre Props in Rust typisiert für `wayfinder:generate`, und `laravel audit:ui`. Ohne antworten dieselben Routen mit JSON. Bringt `typescript` mit. |
-| `mcp` | nein | Die Werkzeuge des Protokolls für MCP-Clients, auf [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.10, und `mcp::attributed`, das bei jedem Werkzeug den Inhaber des Tokens nennt. |
+| `mcp` | nein | Die Werkzeuge des Protokolls für MCP-Clients, auf [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.11, und `mcp::attributed`, das bei jedem Werkzeug den Inhaber des Tokens nennt. |
 | `typescript` | nein | `ts_rs::TS` für die Typen, die die Seiten zeigen, mit dem Präfix `Audit` (`AuditActor`, `AuditEntry`, …). |
 
 ## 1. Installieren
@@ -417,6 +417,12 @@ Das Feature `ui` weglassen: Dieselben Routen antworten JSON für eigene Seiten (
 ## Aktualisieren
 
 Nach `cargo update` mit `ui` `laravel audit:ui` ausführen, damit die Seiten in `resources/js` zur neuen Version passen; `assert_ui_current` schlägt fehl, bis das geschehen ist. Eine neue Minor-Version sagt unter „Upgrading“ in CHANGELOG.md, was zu ändern ist.
+
+### Von 0.10 auf 0.11
+
+Zuerst die Anwendung auf laravel-rust 0.4 heben, wie dessen `docs/upgrade.md` es beschreibt, und diese Abhängigkeit
+auf `0.11`, mit `ui` `laravel-rust-wayfinder` auf 0.4 und mit `mcp` `laravel-rust-mcp-access` auf 0.11 und
+`laravel-rust-api-tokens` auf 0.7 im selben Schritt. Die API des Pakets bleibt gleich.
 
 ### Von 0.9 auf 0.10
 

@@ -23,7 +23,13 @@ use crate::viewer::{AuditTerm, AuditViewer, allowed};
 
 /// A holder of MCP tokens who may be someone the log asks: the application's user behind a token.
 ///
-/// ```ignore
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/auditable.rs"));
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/viewer.rs"));
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/holder.rs"));
+/// # use laravel_rust_api_tokens::ApiToken;
+/// # use laravel_rust_audit::Subject;
 /// use laravel_rust_audit::mcp::AuditHolder;
 ///
 /// impl AuditHolder for User {
@@ -37,6 +43,7 @@ use crate::viewer::{AuditTerm, AuditViewer, allowed};
 ///         std::future::ready(Ok(Vec::new()))
 ///     }
 /// }
+/// # fn main() {}
 /// ```
 pub trait AuditHolder: McpHolder {
     /// The application's user, whom the log asks whether they may read it.
@@ -52,7 +59,19 @@ pub trait AuditHolder: McpHolder {
     /// required, so that each application decides what its tokens see, as `McpHolder::may_reach` decides what they
     /// reach.
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/auditable.rs"));
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/viewer.rs"));
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/holder.rs"));
+    /// # use laravel::prelude::*;
+    /// # use laravel_rust_api_tokens::ApiToken;
+    /// # use laravel_rust_mcp_access::McpArea;
+    /// # use laravel_rust_audit::Subject;
+    /// # use laravel_rust_audit::mcp::{AuditHolder, Kind};
+    /// # impl AuditHolder for User {
+    /// #     type Viewer = User;
+    /// #     fn audit_viewer(&self) -> Option<&User> { Some(self) }
     /// fn hidden_through(&self, token: &ApiToken) -> impl Future<Output = laravel::Result<Vec<Subject>>> + Send {
     ///     async move {
     ///         if token.can(Area::Administration.ability()) {
@@ -62,6 +81,8 @@ pub trait AuditHolder: McpHolder {
     ///         Ok(others.iter().map(Subject::of).collect())
     ///     }
     /// }
+    /// # }
+    /// # fn main() {}
     /// ```
     fn hidden_through(&self, token: &ApiToken) -> impl Future<Output = laravel::Result<Vec<Subject>>> + Send;
 
@@ -70,13 +91,29 @@ pub trait AuditHolder: McpHolder {
     /// rather than each of its records in [`hidden_through`](AuditHolder::hidden_through), as when a token doesn't
     /// reach the area of the application that kind belongs to. Asked once on each call of a tool; none by default.
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/auditable.rs"));
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/viewer.rs"));
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/holder.rs"));
+    /// # #[laravel::model::model] struct Note { id: i64, title: String }
+    /// # use laravel::prelude::*;
+    /// # use laravel_rust_api_tokens::ApiToken;
+    /// # use laravel_rust_mcp_access::McpArea;
+    /// # use laravel_rust_audit::Subject;
+    /// # use laravel_rust_audit::mcp::{AuditHolder, Kind};
+    /// # impl AuditHolder for User {
+    /// #     type Viewer = User;
+    /// #     fn audit_viewer(&self) -> Option<&User> { Some(self) }
+    /// #     async fn hidden_through(&self, _: &ApiToken) -> laravel::Result<Vec<Subject>> { Ok(Vec::new()) }
     /// fn hidden_kinds_through(&self, token: &ApiToken) -> Vec<Kind> {
     ///     if token.can(Area::Notes.ability()) {
     ///         return Vec::new();
     ///     }
     ///     vec![Kind::of::<Note>(), Kind::named("module")]
     /// }
+    /// # }
+    /// # fn main() {}
     /// ```
     fn hidden_kinds_through(&self, _token: &ApiToken) -> Vec<Kind> {
         Vec::new()
@@ -123,8 +160,16 @@ impl Kind {
 /// What a tool changes is so written to the log as theirs rather than as a guest's. Hand every tool of the
 /// application through it.
 ///
-/// ```ignore
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/auditable.rs"));
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/viewer.rs"));
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/holder.rs"));
+/// # use laravel_rust_mcp_access::McpAccessServiceProvider;
+/// # fn example(tools: Vec<std::sync::Arc<dyn laravel_rust_mcp_access::Tool<User>>>) { let _ =
 /// McpAccessServiceProvider::new(laravel_rust_audit::mcp::attributed(tools))
+/// # ; }
+/// # fn main() {}
 /// ```
 #[must_use]
 pub fn attributed<H: McpHolder>(tools: Vec<Arc<dyn Tool<H>>>) -> Vec<Arc<dyn Tool<H>>> {

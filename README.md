@@ -24,14 +24,14 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_audit::routes::<Us
 ## Requirements
 
 - Rust 1.99 or newer
-- `laravel-rust` 0.3 with a database driver, and the `features` table (`laravel::feature::table!()`), where the log's switch is kept
+- `laravel-rust` 0.4 with a database driver, and the `features` table (`laravel::feature::table!()`), where the log's switch is kept
 - PostgreSQL, MySQL 8.4, MariaDB 11.8 or SQLite; the tests run on all four
-- With `ui`: [`laravel-rust-wayfinder`](https://crates.io/crates/laravel-rust-wayfinder) 0.3 in the application, for the pages' types
+- With `ui`: [`laravel-rust-wayfinder`](https://crates.io/crates/laravel-rust-wayfinder) 0.4 in the application, for the pages' types
 
 | Feature | Default | What it does |
 | --- | --- | --- |
 | `ui` | no | The pages, rendered with Inertia, their props typed in Rust for `wayfinder:generate`, and `laravel audit:ui`. Without it the same routes answer JSON. Brings `typescript` along. |
-| `mcp` | no | The log's tools for MCP clients, on [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.10, and `mcp::attributed`, which names a token's holder for every tool. |
+| `mcp` | no | The log's tools for MCP clients, on [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.11, and `mcp::attributed`, which names a token's holder for every tool. |
 | `typescript` | no | `ts_rs::TS` for the types the pages show, with an `Audit` prefix (`AuditActor`, `AuditEntry`, …). |
 
 ## 1. Install
@@ -412,6 +412,12 @@ Leave the `ui` feature off: the same routes answer JSON for pages of your own (s
 ## Updating
 
 After `cargo update`, run `laravel audit:ui` with `ui`, so the pages in `resources/js` match the new version; `assert_ui_current` fails until you do. A new minor version says under "Upgrading" in CHANGELOG.md what to change.
+
+### From 0.10 to 0.11
+
+Upgrade the application to laravel-rust 0.4 first, as its `docs/upgrade.md` describes, and raise this dependency
+to `0.11`, with `ui` `laravel-rust-wayfinder` to 0.4 and with `mcp` `laravel-rust-mcp-access` to 0.11 and
+`laravel-rust-api-tokens` to 0.7 in the same step. The package's API is the same.
 
 ### From 0.9 to 0.10
 

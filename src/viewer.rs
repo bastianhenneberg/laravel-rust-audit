@@ -7,7 +7,12 @@ use crate::{Auditable, Subject};
 /// The application's user, whom the log asks whether they may read it, and in whose language it names actions, kinds
 /// of records and columns.
 ///
-/// ```ignore
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/auditable.rs"));
+/// # enum Permission { AuditView }
+/// # impl User { async fn has_permission(&self, _: Permission) -> laravel::Result<bool> { Ok(true) } }
+/// # mod laravel_rust_localization { pub fn trans(key: &str) -> String { key.to_owned() } }
 /// use laravel_rust_audit::{AuditTerm, AuditViewer};
 ///
 /// impl AuditViewer for User {
@@ -23,6 +28,7 @@ use crate::{Auditable, Subject};
 ///         }
 ///     }
 /// }
+/// # fn main() {}
 /// ```
 pub trait AuditViewer: Auditable + Authenticatable<Id = i64> {
     /// Whether they may read the log. Asked first on every page, function and tool, so that losing it takes effect at
@@ -34,13 +40,21 @@ pub trait AuditViewer: Auditable + Authenticatable<Id = i64> {
     /// page of the log for them, as if it weren't there. Asked once on each of them; none unless the application says.
     /// The log's MCP tools leave it out too, together with what `AuditHolder::hidden_through` names for their token.
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/auditable.rs"));
+    /// # use laravel::prelude::*;
+    /// # use laravel_rust_audit::Subject;
+    /// # impl laravel_rust_audit::AuditViewer for User {
+    /// #     async fn may_read_audit(&self) -> laravel::Result<bool> { Ok(true) }
     /// fn hidden_in_audit(&self) -> impl Future<Output = laravel::Result<Vec<Subject>>> + Send {
     ///     async move {
     ///         let hidden = User::query().filter(User::is_super_admin.eq(true) & User::id.ne(self.id)).get().await?;
     ///         Ok(hidden.iter().map(Subject::of).collect())
     ///     }
     /// }
+    /// # }
+    /// # fn main() {}
     /// ```
     fn hidden_in_audit(&self) -> impl Future<Output = laravel::Result<Vec<Subject>>> + Send {
         std::future::ready(Ok(Vec::new()))

@@ -14,7 +14,11 @@
 //! application writes with [`audit`]. Entries name who acted ([`Actor`]), keep only the columns the model names, and
 //! are kept for 365 days unless the application chooses otherwise.
 //!
-//! ```ignore
+//! ```no_run
+//! # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
+//! # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/auditable.rs"));
+//! # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/viewer.rs"));
+//! # fn example() {
 //! use laravel::prelude::*;
 //! use laravel_rust_audit::AuditServiceProvider;
 //!
@@ -25,6 +29,9 @@
 //!             .actions(&[MODULE_SWITCHED]),
 //!     );
 //! });
+//! # }
+//! # const MODULE_SWITCHED: laravel_rust_audit::Action = laravel_rust_audit::Action::new("modules.switched");
+//! # fn main() {}
 //! ```
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![warn(
@@ -142,9 +149,16 @@ impl<U> AuditServiceProvider<U> {
     /// package shares, with parts of names of its own ([`also`](SecretNames::also)), or names that look like a secret
     /// but aren't ([`except`](SecretNames::except)), such as `password_reset` for a yes or no.
     ///
-    /// ```ignore
+    /// ```no_run
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/auditable.rs"));
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/viewer.rs"));
+    /// # use laravel_rust_audit::{AuditServiceProvider, SecretNames};
+    /// # fn example() { let _ =
     /// AuditServiceProvider::<User>::new()
     ///     .secret_names(SecretNames::default().also(["iban"]).except(["password_reset"]))
+    /// # ; }
+    /// # fn main() {}
     /// ```
     #[must_use]
     pub fn secret_names(mut self, names: SecretNames) -> Self {
@@ -236,10 +250,16 @@ impl<U: AuditViewer> AuditServiceProvider<U> {
 /// [`AuditViewer::may_read_audit`]; to anyone else, and while the log is [switched off](deactivate), they answer
 /// `404`.
 ///
-/// ```ignore
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/auditable.rs"));
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/viewer.rs"));
+/// # fn example() { laravel::Application::configure().with_routing(|routing, _| {
 /// routing.web(|route| {
 ///     route.prefix("/admin").group(laravel_rust_audit::routes::<User>);
 /// });
+/// # }); }
+/// # fn main() {}
 /// ```
 pub fn routes<U: AuditViewer>(route: &mut Router) {
     route
