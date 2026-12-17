@@ -127,6 +127,30 @@ async fn pruning_works_through_more_than_one_batch(app: Application) -> laravel:
     Ok(())
 }
 
+// The scheduler runs a task deep in its own frames, which in a debug build take most of a test thread's 2 MiB: the
+// pruning has to run in a task of its own to get through.
+#[laravel::test(app = common::create)]
+async fn the_scheduler_prunes_the_log_when_it_is_due(app: Application) -> laravel::Result<()> {
+    app.travel_to((laravel::now() + 1.days()).in_tz("UTC")?.start_of_day()? + 3.hours() + 23.minutes());
+    User::member().await?;
+    User::member().await?;
+    let ids: Vec<i64> = db::table("audit_entries").order_by("id").pluck("id").await?;
+    db::table("audit_entries")
+        .filter(db::col("id").eq(ids[0]))
+        .update(db::values! { occurred_at: laravel::now().minus(366.days()).timestamp() })
+        .await?;
+
+    app.command("schedule:run").await.assert_successful();
+
+    let left: Vec<i64> = db::table("audit_entries")
+        .filter(db::col("id").le(ids[1]))
+        .pluck("id")
+        .await?;
+    assert_eq!(left, [ids[1]]);
+
+    Ok(())
+}
+
 fn pruning_at_dawn() -> Application {
     common::configure_with(|| common::provider().prune_daily_at("05:50")).create()
 }
