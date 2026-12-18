@@ -12,6 +12,8 @@ This is a community package. It is not made, maintained or endorsed by Laravel.
 
 [Deutsch](README.de.md)
 
+![An entry of the audit log: who changed a role's permissions, from where, before and after](https://raw.githubusercontent.com/bastianhenneberg/laravel-rust-audit/main/docs/images/audit-entry.png)
+
 - **Every watched write, with its transaction.** Creating, updating and deleting a model you name writes an entry;
   inside `db::transaction` a change and its entry are kept or rolled back together.
 - **Only the columns you name**, by the model's typed columns. A password goes in masked: the log keeps that it
@@ -28,8 +30,9 @@ This is a community package. It is not made, maintained or endorsed by Laravel.
 
 Laravel for Rust 0.4 · Rust 1.99. You need a database driver and the framework's `features` table
 (`laravel::feature::table!()`), which a new application doesn't have, and a user model with an `i64` id (a new
-application's is `u64`); for the pages (`ui`), Inertia with React, `laravel-rust-wayfinder` 0.4 with its provider, and
-the shadcn/ui components `laravel audit:ui` names.
+application's is `u64`); for the pages (`ui`), Inertia with React, `laravel-rust-wayfinder` 0.4 with its provider, the
+shadcn/ui components `laravel audit:ui` names, and a `DataTable` component of your own, handed to the pages with
+`<AuditUi DataTable={…}>`.
 
 ```sh
 cargo add laravel-rust-audit --features ui
@@ -70,7 +73,8 @@ impl AuditViewer for User {
 ```
 
 ```sh
-laravel audit:ui   # writes the pages into resources/js
+laravel audit:ui             # writes the pages into resources/js
+laravel wayfinder:generate   # writes the pages' prop types
 laravel migrate
 ```
 
@@ -82,8 +86,9 @@ records, other packages' events, privacy, the pages and the MCP tools, and says 
 
 [`laravel-rust-auto-audit`](https://crates.io/crates/laravel-rust-auto-audit) also writes a row for each created,
 updated or deleted model in the same transaction as the change; its version 0.3 is for laravel-rust 0.3. This package
-records only the columns you name, masks those you mark, lets your application say who reads the log, and also
-records actions and the events of other packages, with pages and MCP tools to read it.
+records only the columns you name, insists that a column named like a secret is masked and removes such fields from the
+context by itself, lets your application say who reads the log, and also records actions and the events of other
+packages, with pages and MCP tools to read it.
 
 ## Status
 

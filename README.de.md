@@ -3,7 +3,7 @@
 Ein Audit-Log für Anwendungen mit [Laravel for Rust](https://github.com/laravel/rust-framework): wer was an welchem
 Datensatz geändert hat und wann, mit dem alten und neuen Wert jeder Spalte, in der eigenen Datenbank der Anwendung.
 
-Das ist ein Community-Paket. Laravel stellt es nicht her, pflegt es nicht und empfiehlt es nicht.
+Das ist ein Community-Paket. Laravel stellt es nicht her, pflegt es nicht und befürwortet es nicht.
 
 [![crates.io](https://img.shields.io/crates/v/laravel-rust-audit.svg)](https://crates.io/crates/laravel-rust-audit)
 [![docs.rs](https://img.shields.io/docsrs/laravel-rust-audit)](https://docs.rs/laravel-rust-audit)
@@ -11,6 +11,8 @@ Das ist ein Community-Paket. Laravel stellt es nicht her, pflegt es nicht und em
 [![License: MIT](https://img.shields.io/crates/l/laravel-rust-audit.svg)](LICENSE)
 
 [English](README.md)
+
+![Ein Eintrag im Audit-Protokoll: wer die Rechte einer Rolle geändert hat, von wo, vorher und nachher](https://raw.githubusercontent.com/bastianhenneberg/laravel-rust-audit/main/docs/images/audit-entry.png)
 
 - **Jedes beobachtete Schreiben, mit seiner Transaktion.** Anlegen, Ändern und Löschen eines Models, das du nennst,
   schreibt einen Eintrag; innerhalb von `db::transaction` bleiben eine Änderung und ihr Eintrag zusammen oder werden
@@ -30,8 +32,9 @@ Das ist ein Community-Paket. Laravel stellt es nicht her, pflegt es nicht und em
 
 Laravel for Rust 0.4 · Rust 1.99. Du brauchst einen Datenbanktreiber und die Tabelle `features` des Frameworks
 (`laravel::feature::table!()`), die eine neue Anwendung nicht hat, und ein User-Model mit einer `i64`-ID (die einer
-neuen Anwendung ist `u64`); für die Seiten (`ui`) Inertia mit React, `laravel-rust-wayfinder` 0.4 mit seinem Provider
-und die shadcn/ui-Komponenten, die `laravel audit:ui` nennt.
+neuen Anwendung ist `u64`); für die Seiten (`ui`) Inertia mit React, `laravel-rust-wayfinder` 0.4 mit seinem Provider,
+die shadcn/ui-Komponenten, die `laravel audit:ui` nennt, und eine eigene `DataTable`-Komponente, die die Seiten über
+`<AuditUi DataTable={…}>` bekommen.
 
 ```sh
 cargo add laravel-rust-audit --features ui
@@ -72,7 +75,8 @@ impl AuditViewer for User {
 ```
 
 ```sh
-laravel audit:ui   # schreibt die Seiten nach resources/js
+laravel audit:ui             # schreibt die Seiten nach resources/js
+laravel wayfinder:generate   # schreibt die Prop-Typen der Seiten
 laravel migrate
 ```
 
@@ -84,9 +88,9 @@ sagt, was das Log nicht sieht. [UPGRADING.md](UPGRADING.md) hat die Schritte von
 
 [`laravel-rust-auto-audit`](https://crates.io/crates/laravel-rust-auto-audit) schreibt ebenfalls eine Zeile für jedes
 angelegte, geänderte oder gelöschte Model, in derselben Transaktion wie die Änderung; seine Version 0.3 ist für
-laravel-rust 0.3. Dieses Paket hält nur die Spalten fest, die du nennst, maskiert die, die du markierst, lässt deine
-Anwendung sagen, wer das Log liest, und hält auch Aktionen und die Ereignisse anderer Pakete fest, mit Seiten und
-MCP-Werkzeugen zum Lesen.
+laravel-rust 0.3. Dieses Paket hält nur die Spalten fest, die du nennst, besteht darauf, dass eine Spalte mit dem Namen
+eines Geheimnisses maskiert ist, entfernt solche Felder von selbst aus dem Kontext, lässt deine Anwendung sagen, wer das
+Log liest, und hält auch Aktionen und die Ereignisse anderer Pakete fest, mit Seiten und MCP-Werkzeugen zum Lesen.
 
 ## Stand
 
