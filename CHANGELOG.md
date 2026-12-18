@@ -5,6 +5,15 @@ All notable changes to this crate are documented here. The format follows
 
 ## 0.11.3 – 2026-12-18
 
+### Documentation
+
+- The README is short: what the package does, a quick start, its status and a screenshot, with a note at the top that
+  this is a community package, not made by Laravel. The reference moved to the guide on docs.rs (`docs/guide.md`, the
+  crate documentation), whose examples compile as doctests; the steps for an update are in [UPGRADING.md](UPGRADING.md).
+- The crate metadata links the documentation and says it is a community package.
+- The quick start first names what the package needs, with Laravel for Rust 0.4 and Rust 1.99, and its steps run in
+  the order shown.
+
 ### Security
 
 - Requires `laravel-rust-mcp-access` 0.11.2 or newer, with its fixes that keep secrets out of the MCP log. This
@@ -281,12 +290,12 @@ The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
    to `0.4` in the same step: the earlier releases of this package need laravel-rust 0.2.
 2. Nothing changes in how you use the package. Its migrations take the framework's renamed `Transaction`
    and run unchanged, under the names they had, so `laravel migrate` runs none of them again.
-3. Which names hold a secret is the list all Laravel for Rust packages share now, and it holds more names: every name
+3. Which names hold a secret is the list all of this author's packages share now, and it holds more names: every name
    that contains `signature`, `session`, `sessid`, `api_key`, `apikey` or `private_key`, with `-` and `.` read as `_`,
-   such as `session_count`, `last_session_at`, `signature_required`, `api_key_id`, `apikey_hint` or
-   `private_key_path`; `apikey` counted before only as a whole name. A column of such a
-   name that you record with its values keeps the application from starting, with a message that names it. Record it
-   with `Audited::masked` instead, leave it out of `Audited::columns`, or, if it holds no secret, name it in
+   such as `session_count`, `last_session_at`, `signature_required`, `api_key_id`, `apikey_hint` or `private_key_path`;
+   `apikey` counted before only as a whole name. A column of such a name that you record with its values keeps the
+   application from starting, with a message that names it. Record it with `Audited::masked` instead, leave it out of
+   `Audited::columns`, or, if it holds no secret, name it in
    `.secret_names(SecretNames::default().except(["session_count"]))`.
 4. A field you renamed only so the log would keep it, such as `reset_by_mail` for `password_reset`, can take its name
    back with `except`.
