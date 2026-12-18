@@ -1,10 +1,13 @@
 //! An audit log for Laravel for Rust applications: who changed what on which record, when, with the old and new
 //! values.
 //!
-//! Early release: the API may still change before 1.0. Versions follow semver, so a change that breaks your code
-//! comes with a new minor version (0.x) and a note in CHANGELOG.md. It is already in use in a real application.
-//! Report vulnerabilities privately as described in [SECURITY.md].
+//! This is a community package. It is not made, maintained or endorsed by Laravel.
 //!
+//! Early and moving with Laravel for Rust (0.x). A minor version can break your code; every break is listed in the
+//! [CHANGELOG] with the steps to upgrade. Security fixes go to the latest minor version: report a vulnerability
+//! privately as described in [SECURITY.md].
+//!
+//! [CHANGELOG]: https://github.com/bastianhenneberg/laravel-rust-audit/blob/main/CHANGELOG.md
 //! [SECURITY.md]: https://github.com/bastianhenneberg/laravel-rust-audit/blob/main/SECURITY.md
 //!
 //! The log watches the models an application names and writes an entry inside the transaction that changes them:
@@ -33,6 +36,10 @@
 //! # const MODULE_SWITCHED: laravel_rust_audit::Action = laravel_rust_audit::Action::new("modules.switched");
 //! # fn main() {}
 //! ```
+//!
+//! The sections below set the package up step by step and then say what it does, in detail.
+//!
+#![doc = include_str!("../docs/guide.md")]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![warn(
     missing_docs,
@@ -145,9 +152,10 @@ impl<U> AuditServiceProvider<U> {
         self
     }
 
-    /// Which names hold a secret in this application, whose values the log never keeps: the list every Laravel for Rust
-    /// package shares, with parts of names of its own ([`also`](SecretNames::also)), or names that look like a secret
-    /// but aren't ([`except`](SecretNames::except)), such as `password_reset` for a yes or no.
+    /// Which names hold a secret in this application, whose values the log never keeps: the list in
+    /// `laravel-rust-support`, which this author's packages share, with parts of names of its own
+    /// ([`also`](SecretNames::also)), or names that look like a secret but aren't
+    /// ([`except`](SecretNames::except)), such as `password_reset` for a yes or no.
     ///
     /// ```no_run
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
@@ -273,7 +281,7 @@ pub fn routes<U: AuditViewer>(route: &mut Router) {
         });
 }
 
-// The README's examples need an application, so they compile without running, and with the MCP tools.
+// The README's examples need an application, so they compile without running.
 #[doc = include_str!("../docs/readme-examples.md")]
-#[cfg(all(doctest, feature = "mcp"))]
+#[cfg(doctest)]
 struct ReadmeExamples;

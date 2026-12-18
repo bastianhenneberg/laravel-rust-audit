@@ -2,7 +2,7 @@
 //! characters that steer a terminal or turn text around.
 //!
 //! The names that mark a secret follow Rails' `filter_parameters` and the OWASP Logging Cheat Sheet's data to exclude,
-//! in the list all Laravel for Rust packages share in laravel-rust-support. The same cheat sheet asks to remove
+//! in the list this author's packages share in laravel-rust-support. The same cheat sheet asks to remove
 //! control characters, which `audit:list` would otherwise hand to the operator's terminal.
 
 use laravel_rust_support::{REMOVED, SecretNames};

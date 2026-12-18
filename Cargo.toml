@@ -3,9 +3,10 @@ name = "laravel-rust-audit"
 version = "0.11.2"
 edition = "2024"
 rust-version = "1.99"
-description = "An audit log for Laravel for Rust applications: who changed what on which record, when, with the old and new values."
+description = "An audit log for Laravel for Rust applications: who changed what on which record, when, with the old and new values. Community package, not by Laravel."
 license = "MIT"
 repository = "https://github.com/bastianhenneberg/laravel-rust-audit"
+documentation = "https://docs.rs/laravel-rust-audit"
 readme = "README.md"
 keywords = ["laravel", "audit", "audit-log", "activity-log", "history"]
 categories = ["web-programming"]
@@ -17,6 +18,8 @@ include = [
     "/build.rs",
     "/Cargo.toml",
     "/README.md",
+    "/UPGRADING.md",
+    "/docs/guide.md",
     "/docs/readme-examples.md",
     "/docs/doctests/**",
     "/LICENSE",

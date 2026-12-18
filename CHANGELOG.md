@@ -141,7 +141,7 @@ the feature `mcp` runs on laravel-rust-mcp-access 0.9.
 2. `MenuItem` is laravel-rust-support's, re-exported here: it has the same fields, but is made with `MenuItem::new`.
 3. `Subject::labelled` is `labeled`; the old name still works, deprecated, and goes in the next breaking release.
 4. An application that hides some accounts from the others, such as its super admins, adds `hidden_in_audit` to its
-   `AuditViewer`, as the README shows: until then a reader sees the entries about them, as before.
+   `AuditViewer`, as the guide shows: until then a reader sees the entries about them, as before.
 5. With `ui`, run `laravel audit:ui`, then `laravel wayfinder:generate`.
 
 ### Added
@@ -392,7 +392,7 @@ along with it, and run `laravel migrate` for the column the API tokens gain. Wit
 - Every text value of a change now passes through `AuditViewer::translate` as an `AuditTerm::Value` before it is
   shown. A `translate` that answers each term with its key's translation, and gives back the key when there is none,
   would show `audit.values.<kind>.<field>.<value>` instead of the value: fall back to `term.english()` for a key
-  without a translation, as the README's example does.
+  without a translation, as the guide's example does.
 - Run `laravel audit:ui` for the pages' new way of showing points in time and the names of the context.
 
 ## 0.1.0 – 2026-12-06
