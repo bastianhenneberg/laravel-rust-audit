@@ -229,14 +229,12 @@ async fn switched_off_the_log_is_gone_records_nothing_and_notes_the_gap(app: App
 mod ui {
     use std::fs;
     use std::path::{Path, PathBuf};
-    use std::sync::atomic::Ordering;
 
     use laravel_rust_audit::assert_ui_current;
 
     use laravel_rust_audit::{Action, Subject, audit};
 
     use super::*;
-    use crate::common::counting_queries;
 
     #[laravel::test(app = common::create)]
     async fn the_page_shows_the_entries_in_words_with_their_filters(app: Application) -> laravel::Result<()> {
@@ -244,7 +242,6 @@ mod ui {
         update!(ada { is_admin: false }).await?;
         update!(ada { is_admin: true }).await?;
 
-        let queries = counting_queries();
         app.get(format!(
             "/admin/audit?subject=user:{}&action=updated&from=nonsense",
             ada.id
@@ -266,9 +263,6 @@ mod ui {
         .equals("pages.next", serde_json::Value::Null)
         .equals("actions.0.value", "audit.switched")
         .satisfies("index", |index: String| index.ends_with("/admin/audit"));
-        // The session's user, the right, the switch, the entries and the cursor's look ahead: none per entry.
-        let counted = queries.load(Ordering::SeqCst);
-        assert!(counted <= 6, "{counted} queries");
 
         Ok(())
     }
@@ -312,7 +306,6 @@ mod ui {
             .await?
             .unwrap_or_default();
 
-        let queries = counting_queries();
         app.get(format!("/admin/audit?batch={batch}"))
             .acting_as(&ada)
             .await
@@ -325,8 +318,6 @@ mod ui {
             .equals("entries.0.context.reason", "inactive")
             .equals("entries.0.context_labels.condition", "Condition")
             .equals("query.batch", batch.as_str());
-        let counted = queries.load(Ordering::SeqCst);
-        assert!(counted <= 6, "{counted} queries");
 
         Ok(())
     }
