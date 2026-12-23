@@ -303,7 +303,8 @@ async fn rows_deleted_by_sql_are_written_down_as_one_batch(_app: Application) ->
     let queries = common::counting_queries();
     audit_deleted_many(&gone).with("reason", "cleanup").await?;
 
-    assert_eq!(queries.load(std::sync::atomic::Ordering::SeqCst), 1);
+    // The entries in one statement, in a transaction of their own, so that a lost connection can't write them twice.
+    assert_eq!(queries.load(std::sync::atomic::Ordering::SeqCst), 1 + 1 + 1);
     let filter = AuditFilter {
         action: Some("deleted".to_owned()),
         ..AuditFilter::default()

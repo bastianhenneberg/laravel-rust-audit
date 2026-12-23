@@ -941,6 +941,12 @@ After `cargo update`, run `laravel audit:ui` with `ui`, so the pages in `resourc
 - **Only a transaction makes it atomic.** Inside `db::transaction` an entry is kept or rolled back with its change.
   Outside one the framework stores the change before the entry is written; should writing the entry fail, the change
   stays without it, and the caller still gets the error. Wrap writes that must be on record in a transaction.
+- **A lost connection writes an entry once at most.** laravel-rust 0.5 runs a statement once more on a new connection
+  when the old one drops, which could write an entry twice if the database had stored it before its reply was lost.
+  So an entry outside a transaction gets one of its own, which the framework doesn't run again, at the cost of its
+  begin and commit; in the transaction of a change it joins that one and costs nothing more. Should the connection
+  drop while the entry is written, the caller gets the error, and the entry is there once or not at all, as the
+  database decided.
 - **Hidden accounts are hidden by their entries, not by their name.** `hidden_in_audit` leaves out the entries about a
   hidden account and those it made. An entry about something else that names one in its label, its changes or its
   context stays.

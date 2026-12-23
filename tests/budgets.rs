@@ -115,5 +115,26 @@ async fn each_route_costs_the_same_queries_however_many_entries_people_and_recor
         assert!(costs.iter().all(|(_, used)| *used == budget), "{url}: {costs:?}");
     }
 
+    // The same queries for an action of the application's own, whether it brings its own transaction or not: alone,
+    // its entry gets one, so that a lost connection can't write it twice; in the application's transaction it joins
+    // that one and costs no savepoint of its own.
+    let alone = counting_queries();
+    switched_module().await?;
+    let alone = alone.load(Ordering::SeqCst);
+    let joined = counting_queries();
+    db::transaction(async |_| switched_module().await).await?;
+    let joined = joined.load(Ordering::SeqCst);
+    assert_eq!(
+        joined, alone,
+        "the transaction's begin and end, in place of the entry's own"
+    );
+
     Ok(())
+}
+
+async fn switched_module() -> laravel::Result<()> {
+    laravel_rust_audit::audit(common::MODULE_SWITCHED)
+        .on(laravel_rust_audit::Subject::named("module", "crm"))
+        .changed("active", false, true)
+        .await
 }

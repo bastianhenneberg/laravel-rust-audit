@@ -3,6 +3,7 @@
 mod boot;
 mod commands;
 mod common;
+mod lost_reply;
 mod many;
 #[cfg(feature = "mcp")]
 mod mcp;

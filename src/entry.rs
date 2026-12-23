@@ -316,9 +316,24 @@ pub(crate) async fn write(
     };
     let context = written.context(&context);
 
-    AuditRecord::insert([written.entry(action, subject, changes, context, None)]).await?;
+    insert_once(vec![written.entry(action, subject, changes, context, None)]).await
+}
 
-    Ok(())
+/// Inserts `rows` so that a lost connection can't leave an entry twice. laravel-rust 0.5 runs a statement once more on
+/// a new connection when the old one drops, and if the database wrote the entry before its reply was lost, the log would
+/// hold it twice. A statement inside a transaction isn't run again: in the transaction of a change the entry joins it as
+/// it is, otherwise it gets one of its own. A connection lost then ends in an error, with the entry written once or not
+/// at all.
+async fn insert_once(rows: Vec<AuditRecordRow>) -> laravel::Result<()> {
+    if laravel::db::in_transaction()? {
+        AuditRecord::insert(rows).await?;
+        return Ok(());
+    }
+    Box::pin(laravel::db::transaction(async |_| {
+        AuditRecord::insert(rows).await?;
+        Ok(())
+    }))
+    .await
 }
 
 /// One record's part of a [`Batch`]: which record, and its changes.
@@ -339,10 +354,9 @@ pub(crate) async fn write_batch(
 
     let rows = entries
         .into_iter()
-        .map(|(subject, changes)| written.entry(action, subject, changes, context.clone(), Some(batch)));
-    AuditRecord::insert(rows).await?;
-
-    Ok(())
+        .map(|(subject, changes)| written.entry(action, subject, changes, context.clone(), Some(batch)))
+        .collect();
+    insert_once(rows).await
 }
 
 /// The actor's columns: its kind, id and name, and the token's id and name, each name kept as a label.

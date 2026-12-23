@@ -121,6 +121,11 @@ pub fn provider() -> AuditServiceProvider<User> {
 }
 
 pub fn configure_with(provider: fn() -> AuditServiceProvider<User>) -> ApplicationBuilder {
+    committing(provider).refresh_database()
+}
+
+/// The application as it runs outside a test: each statement on the database at `DATABASE_URL` commits.
+pub fn committing(provider: fn() -> AuditServiceProvider<User>) -> ApplicationBuilder {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_migrations(migrations())
@@ -167,7 +172,6 @@ pub fn configure_with(provider: fn() -> AuditServiceProvider<User>) -> Applicati
             let _ = middleware;
         })
         .with_envs([("CACHE_STORE", "database"), ("SESSION_DRIVER", "memory")])
-        .refresh_database()
 }
 
 pub fn configure() -> ApplicationBuilder {
