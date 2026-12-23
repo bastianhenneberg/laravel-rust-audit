@@ -1,10 +1,10 @@
 # Requirements
 
 - Rust 1.99 or newer
-- `laravel-rust` 0.4 with a database driver, and the `features` table (`laravel::feature::table!()`), where the log's
+- `laravel-rust` 0.5 with a database driver, and the `features` table (`laravel::feature::table!()`), where the log's
   switch is kept
 - PostgreSQL, MySQL 8.4, MariaDB 11.8 or SQLite; the tests run on all four
-- With `ui`: [`laravel-rust-wayfinder`](https://crates.io/crates/laravel-rust-wayfinder) 0.4 in the application, for the
+- With `ui`: [`laravel-rust-wayfinder`](https://crates.io/crates/laravel-rust-wayfinder) 0.5 in the application, for the
   pages' types
 
 | Feature | Default | What it does |

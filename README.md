@@ -28,9 +28,9 @@ This is a community package. It is not made, maintained or endorsed by Laravel.
 
 ## Quick start
 
-Laravel for Rust 0.4 · Rust 1.99. You need a database driver and the framework's `features` table
+Laravel for Rust 0.5 · Rust 1.99. You need a database driver and the framework's `features` table
 (`laravel::feature::table!()`), which a new application doesn't have, and a user model with an `i64` id (a new
-application's is `u64`); for the pages (`ui`), Inertia with React, `laravel-rust-wayfinder` 0.4 with its provider, the
+application's is `u64`); for the pages (`ui`), Inertia with React, `laravel-rust-wayfinder` 0.5 with its provider, the
 shadcn/ui components `laravel audit:ui` names, and a `DataTable` component of your own, handed to the pages with
 `<AuditUi DataTable={…}>`.
 

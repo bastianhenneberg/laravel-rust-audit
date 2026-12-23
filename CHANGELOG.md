@@ -3,6 +3,36 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.12.0 – 2026-12-23
+
+The package runs on `laravel-rust` 0.5, with `laravel-rust-wayfinder` 0.5, `laravel-rust-mcp-access` 0.12 and
+`laravel-rust-api-tokens` 0.8 for the features that use them, and a lost connection writes an entry once at most.
+
+### Upgrading
+
+This release requires laravel-rust 0.5. Upgrade the application to laravel-rust 0.5 first, as its `docs/upgrade.md`
+describes, and raise this dependency to `0.12` in the same step, with `laravel-rust-mcp-access` 0.12 and
+`laravel-rust-api-tokens` 0.8 if the application uses `mcp`: an application on laravel-rust 0.5 can't use a package
+built for 0.4. With `ui`, raise `laravel-rust-wayfinder` to 0.5 as well and run `laravel audit:ui`.
+
+An entry written outside a transaction, of a watched model saved there or with `audit`, `audit_updated`,
+`audit_deleted` or `audit_deleted_many`, now costs two statements more: the begin and the commit of its own
+transaction. In a transaction of the application's it costs nothing more. Should the connection drop while such an
+entry is written, the call returns the error, and the entry is there once or not at all; before, the framework's new
+retry could have written it twice while the call succeeded. A budget of queries that counts such a write grows by two.
+
+### Fixed
+
+- A lost connection writes an entry once at most. laravel-rust 0.5 runs a statement once more on a new connection when
+  the old one drops, so an entry the database had stored before its reply was lost was in the log twice. An entry
+  outside a transaction gets one of its own now, which the framework doesn't run again; inside the transaction of a
+  change it joins that one as before.
+
+### Changed
+
+- `audit:prune` deletes in the command itself again instead of in a task it started for that. laravel-rust 0.5 keeps
+  large futures off the stack in debug builds, so a scheduled run no longer overflows it.
+
 ## 0.11.3 – 2026-12-18
 
 ### Documentation

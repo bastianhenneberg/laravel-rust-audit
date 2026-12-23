@@ -30,9 +30,9 @@ Das ist ein Community-Paket. Laravel stellt es nicht her, pflegt es nicht und be
 
 ## Schnellstart
 
-Laravel for Rust 0.4 · Rust 1.99. Du brauchst einen Datenbanktreiber und die Tabelle `features` des Frameworks
+Laravel for Rust 0.5 · Rust 1.99. Du brauchst einen Datenbanktreiber und die Tabelle `features` des Frameworks
 (`laravel::feature::table!()`), die eine neue Anwendung nicht hat, und ein User-Model mit einer `i64`-ID (die einer
-neuen Anwendung ist `u64`); für die Seiten (`ui`) Inertia mit React, `laravel-rust-wayfinder` 0.4 mit seinem Provider,
+neuen Anwendung ist `u64`); für die Seiten (`ui`) Inertia mit React, `laravel-rust-wayfinder` 0.5 mit seinem Provider,
 die shadcn/ui-Komponenten, die `laravel audit:ui` nennt, und eine eigene `DataTable`-Komponente, die die Seiten über
 `<AuditUi DataTable={…}>` bekommen.
 
