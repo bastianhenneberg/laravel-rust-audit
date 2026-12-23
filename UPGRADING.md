@@ -3,6 +3,15 @@
 Each step raises this package by one minor version; going further, take them one after another. The
 [CHANGELOG](CHANGELOG.md) lists every change.
 
+## From 0.11 to 0.12
+
+Upgrade the application to laravel-rust 0.5 first, as its `docs/upgrade.md` describes, and raise this dependency
+to `0.12`, with `ui` `laravel-rust-wayfinder` to 0.5 and with `mcp` `laravel-rust-mcp-access` to 0.12 and
+`laravel-rust-api-tokens` to 0.8 in the same step. The package's API is the same. An entry written outside a
+transaction costs two statements more, its own begin and commit: a budget of queries that counts one grows by two.
+Should the connection drop while such an entry is written, the call returns the error, with the entry there once or
+not at all. With `ui`, run `laravel audit:ui`, as after every update.
+
 ## From 0.10 to 0.11
 
 Upgrade the application to laravel-rust 0.4 first, as its `docs/upgrade.md` describes, and raise this dependency
