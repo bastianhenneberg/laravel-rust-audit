@@ -38,7 +38,7 @@ features = ["laravel-rust/database-postgres"]
 ignored-paths = ["database/migrations/*.rs", "tests/migrations/*.rs", "docs/doctests/*.rs"]
 
 [dependencies]
-laravel-rust = { version = "0.4.0", default-features = false, features = ["database"] }
+laravel-rust = { version = "0.5.0", default-features = false, features = ["database"] }
 # serde (MIT/Apache-2.0) comes with the framework: entries are answered as JSON, columns' values stored as JSON.
 serde = { version = "1", features = ["derive"] }
 # serde_json (MIT/Apache-2.0) comes with the framework: an entry keeps its changes and context as JSON documents.
@@ -55,13 +55,13 @@ tracing = "0.1"
 ts-rs = { version = "12", optional = true }
 # The sibling package for MCP (MIT): tokens, areas and the protocol, which the audit log's tools plug into rather
 # than speaking MCP themselves. Only with the `mcp` feature.
-laravel-rust-mcp-access = { version = "0.11.2", optional = true }
+laravel-rust-mcp-access = { version = "0.12.0", optional = true }
 # The API tokens (MIT, ours) that laravel-rust-mcp-access signs clients in with: the token a tool is called with, which
 # an application may hold to less than its holder sees. Only with the `mcp` feature.
-laravel-rust-api-tokens = { version = "0.7.2", optional = true }
+laravel-rust-api-tokens = { version = "0.8.0", optional = true }
 # The props of the pages as typed structs (MIT, ours, the companion of the framework's Inertia): `wayfinder:generate`
 # writes their TypeScript into the application, so the pages read what the server sends. Only with the `ui` feature.
-laravel-rust-wayfinder = { version = "0.4.0", optional = true }
+laravel-rust-wayfinder = { version = "0.5.0", optional = true }
 
 [features]
 # The audit log's pages, rendered with Inertia, and `laravel audit:ui`. Without it the same routes answer JSON.
@@ -73,8 +73,8 @@ typescript = ["dep:ts-rs"]
 
 [dev-dependencies]
 # The tokens the MCP tests sign in with, as an application issues them.
-laravel-rust-api-tokens = "0.7"
-laravel-rust = { version = "0.4.0", default-features = false, features = [
+laravel-rust-api-tokens = "0.8"
+laravel-rust = { version = "0.5.0", default-features = false, features = [
     "database",
     "database-postgres",
     "database-mysql",
