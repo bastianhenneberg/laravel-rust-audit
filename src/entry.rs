@@ -1,5 +1,6 @@
 //! An entry of the log: the row it is stored in, and the shape it is read in.
 
+use laravel::container::Inject;
 use laravel::db::Json;
 use laravel::model::{model, row};
 use laravel::time::Timestamp;
@@ -311,19 +312,39 @@ pub(crate) async fn write(
     changes: Vec<FieldChange>,
     context: Map<String, Value>,
 ) -> laravel::Result<()> {
-    let Some(written) = Written::now(action, [&subject]).await? else {
+    let settings = check(action, [&subject]).await?;
+    if !crate::is_active().await? {
         return Ok(());
-    };
-    let context = written.context(&context);
+    }
+    write_as(Written::now(&settings)?, action, subject, changes, &context).await
+}
 
+/// Writes an entry for `action` on `subject` even while the log is switched off, such as for switching it on.
+pub(crate) async fn write_while_off_too(
+    action: Action,
+    subject: Subject,
+    changes: Vec<FieldChange>,
+) -> laravel::Result<()> {
+    let settings = check(action, [&subject]).await?;
+    write_as(Written::now(&settings)?, action, subject, changes, &Map::new()).await
+}
+
+async fn write_as(
+    written: Written,
+    action: Action,
+    subject: Subject,
+    changes: Vec<FieldChange>,
+    context: &Map<String, Value>,
+) -> laravel::Result<()> {
+    let context = written.context(context);
     insert_once(vec![written.entry(action, subject, changes, context, None)]).await
 }
 
-/// Inserts `rows` so that a lost connection can't leave an entry twice. laravel-rust 0.5 runs a statement once more on
-/// a new connection when the old one drops, and if the database wrote the entry before its reply was lost, the log would
-/// hold it twice. A statement inside a transaction isn't run again: in the transaction of a change the entry joins it as
-/// it is, otherwise it gets one of its own. A connection lost then ends in an error, with the entry written once or not
-/// at all.
+/// Inserts `rows` so that a lost connection can't leave an entry twice. laravel-rust 0.5 runs a statement once more
+/// on a new connection when the old one drops, and if the database wrote the entry before its reply was lost, the log
+/// would hold it twice. A statement inside a transaction isn't run again: in the transaction of a change the entry
+/// joins it as it is, otherwise it gets one of its own. A connection lost then ends in an error, with the entry
+/// written once or not at all.
 async fn insert_once(rows: Vec<AuditRecordRow>) -> laravel::Result<()> {
     if laravel::db::in_transaction()? {
         AuditRecord::insert(rows).await?;
@@ -347,9 +368,11 @@ pub(crate) async fn write_batch(
     context: &Map<String, Value>,
     batch: &Batch,
 ) -> laravel::Result<()> {
-    let Some(written) = Written::now(action, entries.iter().map(|(subject, _)| subject)).await? else {
+    let settings = check(action, entries.iter().map(|(subject, _)| subject)).await?;
+    if !crate::is_active().await? {
         return Ok(());
-    };
+    }
+    let written = Written::now(&settings)?;
     let context = written.context(context);
 
     let rows = entries
@@ -402,24 +425,27 @@ struct Written {
     ip: Option<String>,
 }
 
+/// The log's settings, for an entry on `subjects` as `action`. Fails for an action nobody declared, and for a subject
+/// whose kind can't be stored.
+async fn check<'a>(
+    action: Action,
+    subjects: impl IntoIterator<Item = &'a Subject>,
+) -> laravel::Result<Inject<Settings>> {
+    let settings = laravel::resolve::<Settings>().await?;
+    if !settings.knows(action) {
+        return Err(laravel::Error::msg(format!(
+            "the audit action `{action}` isn't declared; add it to `AuditServiceProvider::actions`"
+        )));
+    }
+    if let Some(fault) = subjects.into_iter().find_map(Subject::fault) {
+        return Err(laravel::Error::msg(fault));
+    }
+    Ok(settings)
+}
+
 impl Written {
-    /// Who writes `action` on `subjects` now; none while the log is switched off. Fails for an action nobody
-    /// declared, a subject or an actor whose kind can't be stored.
-    async fn now<'a>(action: Action, subjects: impl IntoIterator<Item = &'a Subject>) -> laravel::Result<Option<Self>> {
-        let settings = laravel::resolve::<Settings>().await?;
-        if !settings.knows(action) {
-            return Err(laravel::Error::msg(format!(
-                "the audit action `{action}` isn't declared; add it to `AuditServiceProvider::actions`"
-            )));
-        }
-        if let Some(fault) = subjects.into_iter().find_map(Subject::fault) {
-            return Err(laravel::Error::msg(fault));
-        }
-
-        if !crate::is_active().await? {
-            return Ok(None);
-        }
-
+    /// Who writes now. Fails for an actor whose kind can't be stored.
+    fn now(settings: &Settings) -> laravel::Result<Self> {
         let actor = actor::current();
         if let Actor::Account { kind, .. } | Actor::Token { kind, .. } = &actor
             && let Some(fault) = actor_kind_fault(kind)
@@ -430,7 +456,7 @@ impl Written {
         let (actor_type, actor_id, actor_label, token_id, token_name) = stored_actor(actor);
         let ip = if settings.keeps_ip { origin.ip } else { None };
 
-        Ok(Some(Self {
+        Ok(Self {
             secret_names: settings.secret_names.clone(),
             occurred_at: laravel::now().timestamp(),
             actor_type,
@@ -440,7 +466,7 @@ impl Written {
             token_name,
             request_id: origin.request_id,
             ip,
-        }))
+        })
     }
 
     /// `changes` as an entry keeps them.

@@ -1,12 +1,13 @@
 //! A small application with the audit log watching its users, its pages under `/admin`, and accounts of which
 //! administrators may read it.
 
+use std::io::Write;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use laravel::auth::{Authenticatable, RememberToken};
 use laravel::config::database::ConnectionConfig;
-use laravel::db;
+use laravel::db::{self, AssertSqlSafe, Driver};
 use laravel::foundation::ApplicationBuilder;
 use laravel::hash::PasswordHash;
 #[cfg(feature = "ui")]
@@ -257,6 +258,62 @@ async fn switch_module() -> laravel::Result<StatusCode> {
         .with("reason", "trial")
         .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The application at `DATABASE_URL`, which only makes and drops a test's [`OwnDatabase`].
+pub fn beside_the_test_database() -> Application {
+    committing(provider).create()
+}
+
+/// Whether the test `name` can't run here, because the tests don't run on PostgreSQL. Says so past the harness's
+/// capture, so that a run on another database doesn't pass without anyone seeing it.
+pub fn skipped_beside_postgres(name: &str) -> laravel::Result<bool> {
+    let skipped = db::default_connection()?.driver() != Driver::Postgres;
+    if skipped {
+        writeln!(std::io::stderr(), "skipped {name}: it runs on PostgreSQL only")?;
+    }
+    Ok(skipped)
+}
+
+/// A PostgreSQL database of a test's own, named for the process, for what needs each statement to commit: the other
+/// tests run in a transaction that never does.
+pub struct OwnDatabase {
+    name: String,
+    pub url: String,
+}
+
+impl OwnDatabase {
+    pub async fn make(purpose: &str) -> laravel::Result<Self> {
+        let name = format!("audit_{purpose}_{}", std::process::id());
+        run(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)")).await?;
+        run(&format!("CREATE DATABASE {name}")).await?;
+        let url = std::env::var("DATABASE_URL").unwrap_or_default();
+        // The URL's own database makes way; what follows its path stays.
+        let (address, parameters) = url.split_at(url.find('?').unwrap_or(url.len()));
+        let server = address.rsplit_once('/').map_or(address, |(server, _)| server);
+        let url = format!("{server}/{name}{parameters}");
+        Ok(Self { name, url })
+    }
+
+    pub async fn drop(self) -> laravel::Result<()> {
+        run(&format!("DROP DATABASE IF EXISTS {} WITH (FORCE)", self.name)).await
+    }
+}
+
+/// The application on an [`OwnDatabase`], reached at `url`, its features in the database as outside a test.
+pub fn application_at(url: &str) -> Application {
+    committing(provider)
+        .with_envs([("DATABASE_URL", url), ("FEATURE_STORE", "database")])
+        .create()
+}
+
+/// Runs `sql`, a statement on a database's name, which no query can bind.
+async fn run(sql: &str) -> laravel::Result<()> {
+    db::default_connection()?
+        .query(AssertSqlSafe(sql.to_owned()))
+        .statement()
+        .await?;
+    Ok(())
 }
 
 /// Counts the queries from now on.

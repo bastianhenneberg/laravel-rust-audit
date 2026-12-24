@@ -9,3 +9,4 @@ mod many;
 mod mcp;
 mod pages;
 mod recording;
+mod switch;

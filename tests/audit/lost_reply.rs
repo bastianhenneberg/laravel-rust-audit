@@ -8,19 +8,22 @@
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 
-use laravel::db::{self, AssertSqlSafe, Driver};
 use laravel::testing::prelude::*;
 use laravel_rust_audit::{Subject, audit};
 
-use crate::common::{self, MODULE_SWITCHED, written};
+use crate::common::{self, MODULE_SWITCHED, OwnDatabase, written};
 
-/// The address the test's application connects to, and the switch that arms the cut.
+/// The insert to cut: an entry's, not the one that stores the log's switch.
+const ENTRY: &[u8] = br#"INSERT INTO "audit_entries""#;
+
+/// The address the test's application connects to, the switch that arms the cut, and how many connections were cut.
 struct Proxy {
     url: String,
     armed: Arc<AtomicBool>,
+    cuts: Arc<AtomicUsize>,
 }
 
 impl Proxy {
@@ -32,19 +35,21 @@ impl Proxy {
         let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
         let port = listener.local_addr().expect("the proxy's address").port();
         let armed = Arc::new(AtomicBool::new(false));
+        let cuts = Arc::new(AtomicUsize::new(0));
 
         let server = server.to_owned();
-        let arming = Arc::clone(&armed);
+        let (arming, counting) = (Arc::clone(&armed), Arc::clone(&cuts));
         thread::spawn(move || {
             for client in listener.incoming().flatten() {
                 let database = TcpStream::connect(&server).expect("the database");
-                relay(client, database, Arc::clone(&arming));
+                relay(client, database, Arc::clone(&arming), Arc::clone(&counting));
             }
         });
 
         Self {
             url: format!("{scheme}://{credentials}@127.0.0.1:{port}/{path}"),
             armed,
+            cuts,
         }
     }
 
@@ -57,7 +62,7 @@ impl Proxy {
 /// Passes bytes both ways. The client's side notices an insert while armed. From then on the database's side passes on
 /// its reply message by message, also those preparing the statement, until the database says the insert is done
 /// (`CommandComplete`); at the end of that reply (`ReadyForQuery`) it closes both sockets instead.
-fn relay(client: TcpStream, database: TcpStream, armed: Arc<AtomicBool>) {
+fn relay(client: TcpStream, database: TcpStream, armed: Arc<AtomicBool>, cuts: Arc<AtomicUsize>) {
     let cutting = Arc::new(AtomicBool::new(false));
 
     let (mut from_client, mut to_database) = (
@@ -69,7 +74,9 @@ fn relay(client: TcpStream, database: TcpStream, armed: Arc<AtomicBool>) {
         let mut buffer = [0; 16 * 1024];
         while let Ok(read @ 1..) = from_client.read(&mut buffer) {
             let sent = &buffer[..read];
-            if sent.windows(6).any(|word| word.eq_ignore_ascii_case(b"INSERT")) && armed.swap(false, Ordering::SeqCst) {
+            if sent.windows(ENTRY.len()).any(|words| words.eq_ignore_ascii_case(ENTRY))
+                && armed.swap(false, Ordering::SeqCst)
+            {
                 noticed.store(true, Ordering::SeqCst);
             }
             if to_database.write_all(sent).is_err() {
@@ -95,6 +102,7 @@ fn relay(client: TcpStream, database: TcpStream, armed: Arc<AtomicBool>) {
                 let message: Vec<u8> = held.drain(..length).collect();
                 completed |= message[0] == b'C';
                 if message[0] == b'Z' && completed {
+                    cuts.fetch_add(1, Ordering::SeqCst);
                     let _ = to_client.shutdown(Shutdown::Both);
                     let _ = from_database.shutdown(Shutdown::Both);
                     return;
@@ -115,32 +123,14 @@ fn whole_message(bytes: &[u8]) -> Option<usize> {
     (bytes.len() >= length).then_some(length)
 }
 
-/// The application at `DATABASE_URL`, which only makes and drops the test's database.
-fn beside_the_test_database() -> Application {
-    common::committing(common::provider).create()
-}
-
-#[laravel::test(app = beside_the_test_database)]
+#[laravel::test(app = common::beside_the_test_database)]
 async fn an_entry_whose_reply_was_lost_is_written_once_at_most(_app: Application) -> laravel::Result<()> {
-    let url = std::env::var("DATABASE_URL").unwrap_or_default();
-    if db::default_connection()?.driver() != Driver::Postgres {
-        // Past the harness's capture, so that a run on another database doesn't pass without anyone seeing it.
-        writeln!(
-            std::io::stderr(),
-            "skipped {}: it runs on PostgreSQL only",
-            module_path!()
-        )?;
+    if common::skipped_beside_postgres(module_path!())? {
         return Ok(());
     }
-    // The other tests run in a transaction that never commits, where a statement is never run again. This one needs
-    // each statement to commit, on a database of its own, named for the process.
-    let name = format!("audit_lost_reply_{}", std::process::id());
-    run(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)")).await?;
-    run(&format!("CREATE DATABASE {name}")).await?;
-    let proxy = Proxy::in_front_of(&database_url_named(&url, &name));
-    let app = common::committing(common::provider)
-        .with_env("DATABASE_URL", &proxy.url)
-        .create();
+    let database = OwnDatabase::make("lost_reply").await?;
+    let proxy = Proxy::in_front_of(&database.url);
+    let app = common::application_at(&proxy.url);
 
     let outcome = Box::pin(app.scope(async || {
         app.command("migrate --force").await.assert_successful();
@@ -153,33 +143,16 @@ async fn an_entry_whose_reply_was_lost_is_written_once_at_most(_app: Application
     }))
     .await;
     drop(app);
-    run(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)")).await?;
+    database.drop().await?;
 
     let (result, entries) = outcome?;
+    assert_eq!(proxy.cuts.load(Ordering::SeqCst), 1, "the reply was lost");
     assert!(entries.len() <= 1, "the entry was written twice: {entries:?}");
-    assert_eq!(
-        entries.len(),
-        usize::from(result.is_ok()),
-        "an entry exactly when the call says so: {result:?}"
+    assert!(
+        entries.is_empty(),
+        "the lost connection's transaction didn't commit: {entries:?}"
     );
-
-    Ok(())
-}
-
-/// `url` with the database `name` in place of its own; what follows the path stays.
-fn database_url_named(url: &str, name: &str) -> String {
-    let (address, parameters) = url.split_at(url.find('?').unwrap_or(url.len()));
-    let server = address.rsplit_once('/').map_or(address, |(server, _)| server);
-
-    format!("{server}/{name}{parameters}")
-}
-
-/// Runs `sql`, a statement on a database's name, which no query can bind.
-async fn run(sql: &str) -> laravel::Result<()> {
-    db::default_connection()?
-        .query(AssertSqlSafe(sql.to_owned()))
-        .statement()
-        .await?;
+    assert!(result.is_err(), "the caller hears of it");
 
     Ok(())
 }
