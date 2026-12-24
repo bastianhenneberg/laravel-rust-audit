@@ -72,12 +72,12 @@ impl AuditViewer for User {
         }
     }
 
-    /// A value stored as a key and a name of the context, said in words; the rest as the log says it in English.
+    /// A value stored as a key and a name of the context, said in words; the rest as the log says it.
     fn translate(&self, term: AuditTerm<'_>) -> String {
         match term {
             AuditTerm::Value { value: "read_only", .. } => "Read only".to_owned(),
             AuditTerm::Context("batch_id") => "Batch".to_owned(),
-            other => other.english(),
+            other => other.translated(),
         }
     }
 }
@@ -128,7 +128,9 @@ pub fn configure_with(provider: fn() -> AuditServiceProvider<User>) -> Applicati
 /// The application as it runs outside a test: each statement on the database at `DATABASE_URL` commits.
 pub fn committing(provider: fn() -> AuditServiceProvider<User>) -> ApplicationBuilder {
     Application::configure()
-        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        // Not the crate's own directory, whose `lang` the application would read as its own: the German texts must
+        // come from the package.
+        .for_testing(concat!(env!("CARGO_MANIFEST_DIR"), "/tests"))
         .with_migrations(migrations())
         // A database of its own, in memory, for a model stored apart from the log.
         .with_config(|config, _| {

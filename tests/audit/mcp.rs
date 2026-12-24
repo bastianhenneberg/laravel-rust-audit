@@ -9,7 +9,7 @@ use laravel_rust_audit::mcp::Kind;
 use laravel_rust_audit::{Actor, AuditFilter, Subject, act_as, audit};
 use serde_json::Value;
 
-use crate::common::mcp::{SERVICE_ACCOUNT, call, create_mcp, rpc, token, writing_token};
+use crate::common::mcp::{SERVICE_ACCOUNT, call, configure_mcp, create_mcp, rpc, token, writing_token};
 use crate::common::{MODULE_SWITCHED, User};
 
 const NOT_FOUND: &str = "[mcp-access.not_found] Not found.";
@@ -141,6 +141,42 @@ async fn the_tools_answer_as_the_pages_do(app: Application) -> laravel::Result<(
     assert_eq!(shown["structuredContent"]["batch"], Value::Null);
     assert_eq!(shown["structuredContent"]["subject"]["label"], json!("Ada Lovelace"));
     assert_eq!(shown["structuredContent"]["changes"][0]["new"], json!("Ada Lovelace"));
+
+    Ok(())
+}
+
+/// The application whose language is German.
+fn in_german() -> Application {
+    configure_mcp().with_env("APP_LOCALE", "de").create()
+}
+
+#[laravel::test(app = in_german)]
+async fn the_log_says_its_own_words_in_the_language_of_the_application(app: Application) -> laravel::Result<()> {
+    let mut ada = User::admin().await?;
+    update!(ada { name: "Updated" }).await?;
+    let token = token(&ada).await?;
+
+    let listed = call(&app, &token, "audit_entries_list", json!({ "action": "updated" })).await;
+    let entry = &listed["structuredContent"]["entries"][0];
+    assert_eq!(entry["action_label"], json!("Geändert"));
+    assert_eq!(
+        entry["changes"][0]["new"],
+        json!("Updated"),
+        "a value stays as it is stored"
+    );
+
+    let tools = rpc(&app, &token, "tools/list", json!({})).await.json()["result"]["tools"].clone();
+    let list = tools
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|tool| tool["name"] == json!("audit_entries_list"))
+        .and_then(|tool| tool["description"].as_str())
+        .unwrap_or_default();
+    assert!(
+        list.starts_with("Das Änderungsprotokoll:") && list.contains("50 je Seite"),
+        "{list}"
+    );
 
     Ok(())
 }

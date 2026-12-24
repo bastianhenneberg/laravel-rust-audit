@@ -235,6 +235,7 @@ impl<U: AuditViewer> ServiceProvider for AuditServiceProvider<U> {
     fn register(&self, app: &mut Registrar) {
         app.instance(self.settings.clone());
         app.migrations().add(migrations());
+        app.translations(laravel::embed!("lang"));
         app.discover(env!("CARGO_CRATE_NAME"));
         app.schedule()
             .command("audit:prune")

@@ -1,8 +1,21 @@
 //! Who may read the log, and the words it shows them.
 
 use laravel::auth::Authenticatable;
+use laravel::lang;
 
 use crate::{Auditable, PER_PAGE, Subject};
+
+// The log's own words, in English, which is the key of their translation in `lang`.
+const CREATED: &str = "Created";
+const UPDATED: &str = "Updated";
+const DELETED: &str = "Deleted";
+const READ: &str = "Read";
+const SWITCHED: &str = "Audit log switched";
+const ENTRIES_LIST: &str = "The audit log: who changed what on which record and when, newest first, :per_page to a \
+    page. Narrow it to one record (`subject`, as `kind:key` such as `user:5`), to what one account did (`actor`, as \
+    `kind:id`, or `guest`, `console`, `schedule` or `system`), to an action, to one change of many records (`batch`), \
+    or to days. `next` is the `cursor` of the following page.";
+const ENTRY_SHOW: &str = "One entry of the audit log, with the old and new value of every column it recorded.";
 
 /// The application's user, whom the log asks whether they may read it, and in whose language it names actions, kinds
 /// of records and columns.
@@ -12,7 +25,7 @@ use crate::{Auditable, PER_PAGE, Subject};
 /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/auditable.rs"));
 /// # enum Permission { AuditView }
 /// # impl User { async fn has_permission(&self, _: Permission) -> laravel::Result<bool> { Ok(true) } }
-/// # mod laravel_rust_localization { pub fn trans(key: &str) -> String { key.to_owned() } }
+/// use laravel::lang;
 /// use laravel_rust_audit::{AuditTerm, AuditViewer};
 ///
 /// impl AuditViewer for User {
@@ -21,10 +34,10 @@ use crate::{Auditable, PER_PAGE, Subject};
 ///     }
 ///
 ///     fn translate(&self, term: AuditTerm<'_>) -> String {
-///         let key = term.key();
-///         match laravel_rust_localization::trans(&key) {
-///             missing if missing == key => term.english(),
-///             translated => translated,
+///         match term {
+///             // A column whose name says less than its reader wants to know.
+///             AuditTerm::Field { kind: "module", field: "enabled" } => lang::get!("Status"),
+///             term => term.translated(),
 ///         }
 ///     }
 /// }
@@ -60,9 +73,10 @@ pub trait AuditViewer: Auditable + Authenticatable<Id = i64> {
         std::future::ready(Ok(Vec::new()))
     }
 
-    /// A word of the log in their language: translate [`AuditTerm::key`], or keep [`AuditTerm::english`].
+    /// A word of the log in the request's language: [`AuditTerm::translated`], unless the application says it
+    /// otherwise.
     fn translate(&self, term: AuditTerm<'_>) -> String {
-        term.english()
+        term.translated()
     }
 }
 
@@ -100,8 +114,25 @@ pub enum AuditTerm<'a> {
 }
 
 impl AuditTerm<'_> {
-    /// The key to translate it under: `audit.actions.<action>`, `audit.kinds.<kind>`, `audit.mcp.<tool>`,
-    /// `audit.fields.<kind>.<field>`, `audit.values.<kind>.<field>.<value>` or `audit.context.<name>`.
+    /// In the current language: its [`english`](Self::english), translated by `lang::get!`. The package brings the
+    /// German of the log's own actions and tools; the application adds its own to its `lang/<locale>.json`, such as
+    /// `"Is super admin": "Super-Admin"`. A [`Value`](Self::Value) stays as it is stored, as names are.
+    ///
+    /// # Panics
+    ///
+    /// Panics outside the application, as `lang::get!` does.
+    #[must_use]
+    pub fn translated(self) -> String {
+        match self {
+            AuditTerm::Tool("audit_entries_list") => lang::get!(ENTRIES_LIST, per_page = PER_PAGE),
+            AuditTerm::Value { .. } => self.english(),
+            term => lang::get!(&term.english()),
+        }
+    }
+
+    /// A key that tells apart terms with the same English, for translations kept by key: `audit.actions.<action>`,
+    /// `audit.kinds.<kind>`, `audit.mcp.<tool>`, `audit.fields.<kind>.<field>`, `audit.values.<kind>.<field>.<value>`
+    /// or `audit.context.<name>`.
     #[must_use]
     pub fn key(self) -> String {
         match self {
@@ -119,20 +150,13 @@ impl AuditTerm<'_> {
     #[must_use]
     pub fn english(self) -> String {
         match self {
-            AuditTerm::Action("created") => "Created".to_owned(),
-            AuditTerm::Action("updated") => "Updated".to_owned(),
-            AuditTerm::Action("deleted") => "Deleted".to_owned(),
-            AuditTerm::Action("read") => "Read".to_owned(),
-            AuditTerm::Action("audit.switched") => "Audit log switched".to_owned(),
-            AuditTerm::Tool("audit_entries_list") => format!(
-                "The audit log: who changed what on which record and when, newest first, {PER_PAGE} to a page. Narrow \
-                 it to one record (`subject`, as `kind:key` such as `user:5`), to what one account did (`actor`, as \
-                 `kind:id`, or `guest`, `console`, `schedule` or `system`), to an action, to one change of many \
-                 records (`batch`), or to days. `next` is the `cursor` of the following page."
-            ),
-            AuditTerm::Tool("audit_entry_show") => {
-                "One entry of the audit log, with the old and new value of every column it recorded.".to_owned()
-            }
+            AuditTerm::Action("created") => CREATED.to_owned(),
+            AuditTerm::Action("updated") => UPDATED.to_owned(),
+            AuditTerm::Action("deleted") => DELETED.to_owned(),
+            AuditTerm::Action("read") => READ.to_owned(),
+            AuditTerm::Action("audit.switched") => SWITCHED.to_owned(),
+            AuditTerm::Tool("audit_entries_list") => ENTRIES_LIST.replace(":per_page", &PER_PAGE.to_string()),
+            AuditTerm::Tool("audit_entry_show") => ENTRY_SHOW.to_owned(),
             AuditTerm::Value { value, .. } => value.to_owned(),
             AuditTerm::Action(name)
             | AuditTerm::Kind(name)
@@ -159,7 +183,20 @@ pub(crate) async fn allowed(viewer: &impl AuditViewer) -> laravel::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::AuditTerm;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use super::*;
+
+    #[test]
+    fn the_logs_own_words_are_translated_into_german() {
+        let german: BTreeMap<String, String> = serde_json::from_str(include_str!("../lang/de.json")).unwrap();
+        let words = [CREATED, UPDATED, DELETED, READ, SWITCHED, ENTRIES_LIST, ENTRY_SHOW];
+
+        assert_eq!(
+            german.keys().map(String::as_str).collect::<BTreeSet<_>>(),
+            BTreeSet::from(words)
+        );
+    }
 
     #[test]
     fn terms_have_keys_and_english() {

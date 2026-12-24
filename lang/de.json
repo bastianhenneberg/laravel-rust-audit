@@ -1,0 +1,9 @@
+{
+    "Audit log switched": "Änderungsprotokoll umgeschaltet",
+    "Created": "Angelegt",
+    "Deleted": "Gelöscht",
+    "One entry of the audit log, with the old and new value of every column it recorded.": "Ein Eintrag des Änderungsprotokolls mit dem alten und neuen Wert jeder erfassten Spalte.",
+    "Read": "Gelesen",
+    "The audit log: who changed what on which record and when, newest first, :per_page to a page. Narrow it to one record (`subject`, as `kind:key` such as `user:5`), to what one account did (`actor`, as `kind:id`, or `guest`, `console`, `schedule` or `system`), to an action, to one change of many records (`batch`), or to days. `next` is the `cursor` of the following page.": "Das Änderungsprotokoll: wer was an welchem Datensatz wann geändert hat, neueste zuerst, :per_page je Seite. Eingrenzen auf einen Datensatz (`subject`, als `art:schlüssel` wie `user:5`), auf das, was ein Konto getan hat (`actor`, als `art:id`, oder `guest`, `console`, `schedule` bzw. `system`), auf eine Aktion, auf eine Massenänderung (`batch`) oder auf Tage. `next` ist der `cursor` der nächsten Seite.",
+    "Updated": "Geändert"
+}

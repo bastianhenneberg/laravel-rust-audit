@@ -105,8 +105,8 @@ an application from `laravel new --rust` has `u64` ids, which PostgreSQL can't s
 `i64`:
 
 ```rust,no_run
+use laravel::lang;
 use laravel_rust_audit::{AuditTerm, AuditViewer};
-use laravel_rust_localization::trans;
 
 impl AuditViewer for User {
     async fn may_read_audit(&self) -> laravel::Result<bool> {
@@ -114,14 +114,13 @@ impl AuditViewer for User {
     }
 
     fn translate(&self, term: AuditTerm<'_>) -> String {
-        let key = term.key();
-        match trans(&key) {
-            missing if missing == key => term.english(),
-            translated => translated,
+        match term {
+            // A column whose name says less than its reader wants to know.
+            AuditTerm::Field { kind: "module", field: "enabled" } => lang::get!("Status"),
+            term => term.translated(),
         }
     }
 }
-# mod laravel_rust_localization { pub fn trans(key: &str) -> String { key.to_owned() } }
 # enum Permission { AuditView }
 # impl User { async fn has_permission(&self, _: Permission) -> laravel::Result<bool> { Ok(true) } }
 # #[laravel::model::model]
@@ -190,34 +189,45 @@ fn hidden_in_audit(&self) -> impl Future<Output = laravel::Result<Vec<Subject>>>
 # fn main() {}
 ```
 
-`translate` gives an action, a kind of record, a column or a tool's description in the reader's language, under the keys
-`audit.actions.<action>`, `audit.kinds.<kind>`, `audit.fields.<kind>.<field>` and `audit.mcp.<tool>`. Without it the log
-spells out the names in English: `is_super_admin` becomes `Is super admin`.
+The log spells out the names of actions, kinds of records and columns in English: `is_super_admin` becomes `Is super
+admin`. `AuditTerm::translated`, which `translate` returns unless you write your own, translates that text with the
+framework's `lang::get!`. The German of the log's own actions and tools comes with the package; add your names, and any
+other language, to your application's `lang/<locale>.json`:
+
+```json
+{
+    "Is super admin": "Super-Admin",
+    "Modules switched": "Modul umgeschaltet"
+}
+```
+
+Your file wins over the package's
+[`lang/de.json`](https://github.com/bastianhenneberg/laravel-rust-audit/blob/main/lang/de.json). Write `translate`
+yourself, as above, where one word needs different translations; `term.key()` names each term apart, such as
+`audit.fields.module.enabled`.
 
 Two more terms let an entry keep keys rather than words, so that each reader reads them in their own language, and in
 the words of today:
 
 - `AuditTerm::Value { kind, field, value }`, for each text value of a column and each text of a list, such as a
-  permission `crm.contacts.view` or a state `read_only`, under `audit.values.<kind>.<field>.<value>`. By default a value
+  permission `crm.contacts.view` or a state `read_only`. By default a value
   is shown as it is stored, as names are; match the term to say the keys you store in words:
 
   ```rust,no_run
+  # use laravel::lang;
   # use laravel_rust_audit::{AuditTerm, AuditViewer};
-  # use laravel_rust_localization::trans;
   # impl AuditViewer for User { async fn may_read_audit(&self) -> laravel::Result<bool> { Ok(true) }
   fn translate(&self, term: AuditTerm<'_>) -> String {
       // `permission_label` stands for the application's own lookup of a permission's words by its name.
       if let AuditTerm::Value { field: "permissions", value, .. } = term
           && let Some(label) = permission_label(value)
       {
-          return trans(label);
+          return lang::get!(label);
       }
-      // ...the keys above, as before.
-  #     term.english()
+      term.translated()
   }
   # }
-  # fn permission_label(name: &str) -> Option<&'static str> { (name == "audit.view").then_some("permissions.audit_view") }
-  # mod laravel_rust_localization { pub fn trans(key: &str) -> String { key.to_owned() } }
+  # fn permission_label(name: &str) -> Option<&'static str> { (name == "audit.view").then_some("Read the audit log") }
   # #[laravel::model::model]
   # #[derive(laravel::auth::Authenticatable)]
   # struct User {
@@ -243,8 +253,8 @@ the words of today:
   # fn main() {}
   ```
 
-- `AuditTerm::Context(name)`, for the names of what an entry notes besides its changes through `with`, under
-  `audit.context.<name>`; by default spelled out, `batch_id` as `Batch id`.
+- `AuditTerm::Context(name)`, for the names of what an entry notes besides its changes through `with`,
+  spelled out as the others: `batch_id` as `Batch id`.
 
 The pages show a point in time stored as a value, such as an expiry, as they show when the entry was written: in the
 reader's language and time zone.

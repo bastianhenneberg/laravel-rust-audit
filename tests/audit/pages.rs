@@ -9,7 +9,7 @@ use crate::common::{self, User};
 /// The TypeScript the pages read their props from, as `wayfinder:generate` writes it into an application: checked in
 /// at `resources/js/wayfinder`, so the pages are type-checked here. `AUDIT_BLESS=1` writes it anew.
 #[cfg(feature = "ui")]
-#[laravel::test(app = common::create)]
+#[laravel::test(app = in_the_package)]
 async fn the_types_of_the_pages_are_current(app: Application) -> laravel::Result<()> {
     let command = if std::env::var_os("AUDIT_BLESS").is_some() {
         "wayfinder:generate"
@@ -20,6 +20,14 @@ async fn the_types_of_the_pages_are_current(app: Application) -> laravel::Result
     app.command(command).await.assert_successful();
 
     Ok(())
+}
+
+/// The application in the crate's own directory, where the generated types are checked in.
+#[cfg(feature = "ui")]
+fn in_the_package() -> Application {
+    common::configure()
+        .with_env("APP_BASE_PATH", env!("CARGO_MANIFEST_DIR"))
+        .create()
 }
 
 #[laravel::test(app = common::create)]

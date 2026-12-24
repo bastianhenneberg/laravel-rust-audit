@@ -119,11 +119,11 @@ pub trait AuditHolder: McpHolder {
         Vec::new()
     }
 
-    /// A tool's description in the holder's language: the person's translation, or the English without one.
+    /// A tool's description in the holder's language: as the person's `translate` says it, or in the request's.
     fn describe(&self, term: AuditTerm<'_>) -> String {
         match self.audit_viewer() {
             Some(viewer) => viewer.translate(term),
-            None => term.english(),
+            None => term.translated(),
         }
     }
 }
