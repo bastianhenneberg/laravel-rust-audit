@@ -37,6 +37,12 @@ describe('the translation', () => {
         }
     });
 
+    it("takes the application's wording, shared by whole keys or by groups", () => {
+        for (const translations of [{ 'audit.actor.token': 'Ours' }, { audit: { actor: { token: 'Ours' } } }]) {
+            expect(translationIn('en', translations).t('audit.actor.token')).toBe('Ours');
+        }
+    });
+
     it('replaces each placeholder by its whole name', () => {
         const { t } = translationIn('en', { audit: { actor: { token: ':name with :token, :tokens so far' } } });
 
