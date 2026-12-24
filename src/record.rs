@@ -11,6 +11,8 @@ use serde_json::{Map, Value};
 use crate::Action;
 use crate::auditable::{Auditable, Recorded};
 use crate::entry::{self, FieldChange, Subject};
+use crate::many::connection_of;
+use crate::settings::Settings;
 
 /// Starts an entry for `action`, which happened [`on`](NewEntry::on) a record.
 ///
@@ -195,7 +197,7 @@ pub(crate) fn watch<M: Auditable>(events: &mut Dispatcher) {
     events.listen_at_dispatch(move |event: Event<Created<M>>| {
         let changes = columns.created(&event.model);
         let subject = Subject::of(&event.model);
-        written(Action::CREATED, subject, changes)
+        written::<M>(Action::CREATED, subject, changes)
     });
 
     let columns = Arc::clone(&audited);
@@ -207,21 +209,45 @@ pub(crate) fn watch<M: Auditable>(events: &mut Dispatcher) {
             if changes.is_empty() {
                 return Ok(());
             }
-            written(Action::UPDATED, subject, changes).await
+            written::<M>(Action::UPDATED, subject, changes).await
         }
     });
 
     events.listen_at_dispatch(move |event: Event<Deleted<M>>| {
         let changes = audited.deleted(&event.model);
         let subject = Subject::of(&event.model);
-        written(Action::DELETED, subject, changes)
+        written::<M>(Action::DELETED, subject, changes)
     });
 }
 
-fn written(
+/// Writes the entry of a change to a watched `M`, and says when the two aren't one transaction. The change is stored
+/// by then, so its entry is written all the same.
+async fn written<M: Auditable>(
     action: Action,
     subject: Subject,
     changes: Vec<(&'static str, Recorded)>,
-) -> impl Future<Output = laravel::Result<()>> + Send {
-    entry::write(action, subject, FieldChange::all(changes), Map::new())
+) -> laravel::Result<()> {
+    let settings = laravel::resolve::<Settings>().await?;
+    let one_transaction = connection_of::<M>()?.in_transaction();
+    entry::write(action, subject, FieldChange::all(changes), Map::new()).await?;
+
+    if one_transaction {
+        return Ok(());
+    }
+    let model = std::any::type_name::<M>();
+    if settings.requires_transaction {
+        return Err(laravel::Error::msg(format!(
+            "the audited model `{model}` was {action} outside a transaction, which would keep the change without its \
+             entry if writing that failed; make the change inside `db::transaction`"
+        )));
+    }
+    if laravel::config().app.debug {
+        tracing::warn!(
+            model,
+            %action,
+            "An audited model changed outside a transaction; inside `db::transaction` the change and its entry are \
+             kept or rolled back together"
+        );
+    }
+    Ok(())
 }

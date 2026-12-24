@@ -341,7 +341,7 @@ fn within<M: Model>(query: &Builder<M>, round: &[M::Key]) -> Builder<M> {
 }
 
 /// The connection `M` is stored on: a change of its records locks, changes and commits there.
-fn connection_of<M: Model>() -> laravel::Result<db::Connection> {
+pub(crate) fn connection_of<M: Model>() -> laravel::Result<db::Connection> {
     M::META.connection.map_or_else(db::default_connection, db::connection)
 }
 

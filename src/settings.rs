@@ -20,6 +20,7 @@ pub(crate) struct Settings {
     pub(crate) keeps_ip: bool,
     pub(crate) actions: BTreeSet<Action>,
     pub(crate) secret_names: SecretNames,
+    pub(crate) requires_transaction: bool,
 }
 
 impl Default for Settings {
@@ -30,6 +31,7 @@ impl Default for Settings {
             keeps_ip: true,
             actions: Action::BUILT_IN.iter().copied().collect(),
             secret_names: SecretNames::default(),
+            requires_transaction: false,
         }
     }
 }

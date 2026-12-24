@@ -15,7 +15,8 @@ This is a community package. It is not made, maintained or endorsed by Laravel.
 ![An entry of the audit log: who changed a role's permissions, from where, before and after](https://raw.githubusercontent.com/bastianhenneberg/laravel-rust-audit/main/docs/images/audit-entry.png)
 
 - **Every watched write, with its transaction.** Creating, updating and deleting a model you name writes an entry;
-  inside `db::transaction` a change and its entry are kept or rolled back together.
+  inside `db::transaction` a change and its entry are kept or rolled back together. So make every such change in one;
+  `require_transaction` turns one that isn't into an error while you develop and test.
 - **Only the columns you name**, by the model's typed columns. A password goes in masked: the log keeps that it
   changed, never what it holds.
 - **Who, not just what.** An entry names the signed-in account, a token and its holder, a guest, the console or a

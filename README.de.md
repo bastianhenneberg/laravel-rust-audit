@@ -16,7 +16,8 @@ Das ist ein Community-Paket. Laravel stellt es nicht her, pflegt es nicht und be
 
 - **Jedes beobachtete Schreiben, mit seiner Transaktion.** Anlegen, Ändern und Löschen eines Models, das du nennst,
   schreibt einen Eintrag; innerhalb von `db::transaction` bleiben eine Änderung und ihr Eintrag zusammen oder werden
-  zusammen zurückgerollt.
+  zusammen zurückgerollt. Mach deshalb jede solche Änderung in einer; `require_transaction` macht aus einer ohne
+  Transaktion beim Entwickeln und Testen einen Fehler.
 - **Nur die Spalten, die du nennst**, über die typisierten Spalten des Models. Ein Passwort kommt maskiert hinein: Das
   Log hält fest, dass es sich geändert hat, nie, was es enthält.
 - **Wer, nicht nur was.** Ein Eintrag nennt das angemeldete Konto, ein Token und seinen Inhaber, einen Gast, die

@@ -12,7 +12,7 @@
 //!
 //! The log watches the models an application names and writes an entry inside the transaction that changes them:
 //! inside `db::transaction`, a change and its entry are kept or rolled back together; outside one the change is
-//! stored first. A change of many records by a query, which fires no model event, runs through [`delete_many`] or
+//! stored first, which [`AuditServiceProvider::require_transaction`] finds while you develop. A change of many records by a query, which fires no model event, runs through [`delete_many`] or
 //! [`update_many`]: an entry for each record, as one batch. What isn't a model write, such as a setting, the
 //! application writes with [`audit`]. Entries name who acted ([`Actor`]), keep only the columns the model names, and
 //! are kept for 365 days unless the application chooses otherwise.
@@ -171,6 +171,34 @@ impl<U> AuditServiceProvider<U> {
     #[must_use]
     pub fn secret_names(mut self, names: SecretNames) -> Self {
         self.settings.secret_names = names;
+        self
+    }
+
+    /// With `required`, a change to a watched model outside a transaction ends in an error that names the model. Off
+    /// unless set.
+    ///
+    /// Outside one the framework stores a change before its entry is written, so a failure between the two keeps the
+    /// change without the entry. The error comes after both are written, to be found while developing and testing:
+    /// tests see it too, as the transaction they run in doesn't count. In production, a caller would get an error for
+    /// a change that is stored, so leave it off there:
+    ///
+    /// ```no_run
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/auditable.rs"));
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/viewer.rs"));
+    /// # use laravel_rust_audit::AuditServiceProvider;
+    /// # fn example() { let _ =
+    /// AuditServiceProvider::<User>::new()
+    ///     .audit::<User>()
+    ///     .require_transaction(cfg!(debug_assertions))
+    /// # ; }
+    /// # fn main() {}
+    /// ```
+    ///
+    /// Without it, such a change logs a warning while `APP_DEBUG` is on.
+    #[must_use]
+    pub fn require_transaction(mut self, required: bool) -> Self {
+        self.settings.requires_transaction = required;
         self
     }
 

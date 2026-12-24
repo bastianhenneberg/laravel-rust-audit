@@ -940,7 +940,10 @@ After `cargo update`, run `laravel audit:ui` with `ui`, so the pages in `resourc
   writes.
 - **Only a transaction makes it atomic.** Inside `db::transaction` an entry is kept or rolled back with its change.
   Outside one the framework stores the change before the entry is written; should writing the entry fail, the change
-  stays without it, and the caller still gets the error. Wrap writes that must be on record in a transaction.
+  stays without it, and the caller still gets the error. Wrap every change to a watched model in a transaction. One
+  that isn't logs a warning while `APP_DEBUG` is on, and with
+  `AuditServiceProvider::require_transaction(cfg!(debug_assertions))` it ends in an error that names the model, in tests
+  too.
 - **A lost connection writes an entry once at most.** laravel-rust 0.5 runs a statement once more on a new connection
   when the old one drops, which could write an entry twice if the database had stored it before its reply was lost.
   So an entry outside a transaction gets one of its own, which the framework doesn't run again, at the cost of its
