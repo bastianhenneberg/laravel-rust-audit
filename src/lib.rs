@@ -10,12 +10,13 @@
 //! [CHANGELOG]: https://github.com/bastianhenneberg/laravel-rust-audit/blob/main/CHANGELOG.md
 //! [SECURITY.md]: https://github.com/bastianhenneberg/laravel-rust-audit/blob/main/SECURITY.md
 //!
-//! The log watches the models an application names and writes an entry inside the transaction that changes them:
-//! inside `db::transaction`, a change and its entry are kept or rolled back together; outside one the change is
-//! stored first, which [`AuditServiceProvider::require_transaction`] finds while you develop. A change of many records by a query, which fires no model event, runs through [`delete_many`] or
-//! [`update_many`]: an entry for each record, as one batch. What isn't a model write, such as a setting, the
-//! application writes with [`audit`]. Entries name who acted ([`Actor`]), keep only the columns the model names, and
-//! are kept for 365 days unless the application chooses otherwise.
+//! The log watches the models an application names and writes an entry inside the transaction that changes them: inside
+//! `db::transaction`, a change and its entry are kept or rolled back together; outside one the change is stored first,
+//! which [`AuditServiceProvider::require_transaction`] finds while you develop. A change of many records by a query,
+//! which fires no model event, runs through [`delete_many`] or [`update_many`]: an entry for each record, as one batch.
+//! What isn't a model write, such as a setting, the application writes with [`audit`]. Entries name who acted
+//! ([`Actor`]), keep only the columns the model names, and are kept for 365 days unless the application chooses
+//! otherwise.
 //!
 //! ```no_run
 //! # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
@@ -270,8 +271,8 @@ impl<U: AuditViewer> AuditServiceProvider<U> {
             .find(|(_, column)| self.settings.secret_names.is_secret(column))
         {
             return Some(format!(
-                "the audited column `{kind}.{column}` looks like a secret; record it with `Audited::masked`, or name it \
-                 in `secret_names` as no secret"
+                "the audited column `{kind}.{column}` looks like a secret; record it with `Audited::masked`, or name \
+                 it in `secret_names` as no secret"
             ));
         }
         let kinds: Vec<&'static str> = self.watched.iter().map(|(kind, _)| *kind).collect();

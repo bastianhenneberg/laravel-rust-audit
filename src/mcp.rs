@@ -255,9 +255,15 @@ impl Action {
                 "type": "object",
                 "properties": {
                     "subject": { "type": "string", "description": "`kind:key`, such as `user:5`" },
-                    "actor": { "type": "string", "description": "`kind:id` such as `user:5`, or `guest`, `console`, `schedule` or `system`" },
+                    "actor": {
+                        "type": "string",
+                        "description": "`kind:id` such as `user:5`, or `guest`, `console`, `schedule` or `system`",
+                    },
                     "action": { "type": "string" },
-                    "batch": { "type": "string", "description": "the `batch.id` of an entry: every entry of one change of many records" },
+                    "batch": {
+                        "type": "string",
+                        "description": "the `batch.id` of an entry: every entry of one change of many records",
+                    },
                     "from": { "type": "string", "format": "date" },
                     "to": { "type": "string", "format": "date" },
                     "cursor": { "type": "string" },

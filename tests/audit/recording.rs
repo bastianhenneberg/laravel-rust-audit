@@ -379,7 +379,11 @@ async fn secrets_are_masked_on_every_way_in(_app: Application) -> laravel::Resul
         json!([
             { "field": "password", "masked": true },
             { "field": "two_factor_recovery_codes", "masked": true },
-            { "field": "settings", "old": { "api_key": "[removed]", "theme": "warm" }, "new": { "api_key": "[removed]" } },
+            {
+                "field": "settings",
+                "old": { "api_key": "[removed]", "theme": "warm" },
+                "new": { "api_key": "[removed]" },
+            },
         ])
     );
     assert_eq!(

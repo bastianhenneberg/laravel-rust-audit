@@ -127,8 +127,8 @@ impl AuditTerm<'_> {
             AuditTerm::Tool("audit_entries_list") => format!(
                 "The audit log: who changed what on which record and when, newest first, {PER_PAGE} to a page. Narrow \
                  it to one record (`subject`, as `kind:key` such as `user:5`), to what one account did (`actor`, as \
-                 `kind:id`, or `guest`, `console`, `schedule` or `system`), to an action, to one change of many records \
-                 (`batch`), or to days. `next` is the `cursor` of the following page."
+                 `kind:id`, or `guest`, `console`, `schedule` or `system`), to an action, to one change of many \
+                 records (`batch`), or to days. `next` is the `cursor` of the following page."
             ),
             AuditTerm::Tool("audit_entry_show") => {
                 "One entry of the audit log, with the old and new value of every column it recorded.".to_owned()
