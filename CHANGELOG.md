@@ -3,6 +3,45 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.13.0 – 2026-12-24
+
+Switching the log and its entry are one change, a watched model changed outside a transaction can be refused, and the
+log's own words are translated by the framework, with their German in the package.
+
+### Upgrading
+
+- Raise this dependency to `0.13`, with `mcp` together with `laravel-rust-mcp-access` 0.13 and
+  `laravel-rust-api-tokens` 0.9. An application that collects the menu entries of several of this author's packages
+  in one list raises them in the same step: `MenuItem` is one type only where they use the same `laravel-rust-support`,
+  here 0.2.
+- `AuditViewer::translate` and `AuditHolder::describe` now translate with the framework's `lang::get!` unless you write
+  your own: with `APP_LOCALE=de`, or `lang::set_locale("de")` for the request, the log says its own actions and tools in
+  German. A `translate` of your own keeps working. To use the package's German in it, end it with `term.translated()`
+  instead of `term.english()`.
+- While `APP_DEBUG` is on, a watched model changed outside a transaction now logs a warning. Put the change into
+  `db::transaction`, so that it isn't kept when its entry fails.
+- With `ui`, run `laravel audit:ui` and `laravel wayfinder:generate`, as after every update. There is no new migration.
+
+### Added
+
+- `AuditServiceProvider::require_transaction(true)`: a watched model changed outside a transaction ends in an error that
+  names the model, for development and tests. The framework stores a change before the entry is written, so outside a
+  transaction a failure between the two keeps the change without its entry. Off unless set.
+- `AuditTerm::translated`: a term in the current language. `lang/de.json` in the package has the German.
+
+### Fixed
+
+- Switching the log on or off and the entry about it are one transaction, decided on the switch as read under its lock.
+  Two who switched at once each wrote an entry, and a switch whose entry failed stayed switched without one. Where
+  the application keeps its features outside the database, there is no row to lock: the entry is written first, then the
+  switch.
+- The pages take the wording an application gives them from laravel-rust-localization 0.9 too, which shares every text
+  by its whole key. They looked for the groups of earlier versions only, and showed their own.
+
+### Changed
+
+- `MenuItem` and `SecretNames` are from `laravel-rust-support` 0.2, as in this author's other packages from now on.
+
 ## 0.12.0 – 2026-12-23
 
 The package runs on `laravel-rust` 0.5, with `laravel-rust-wayfinder` 0.5, `laravel-rust-mcp-access` 0.12 and

@@ -1,6 +1,6 @@
 [package]
 name = "laravel-rust-audit"
-version = "0.12.0"
+version = "0.13.0"
 edition = "2024"
 rust-version = "1.99"
 description = "An audit log for Laravel for Rust applications: who changed what on which record, when, with the old and new values. Community package, not by Laravel."

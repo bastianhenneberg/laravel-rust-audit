@@ -3,6 +3,18 @@
 Each step raises this package by one minor version; going further, take them one after another. The
 [CHANGELOG](CHANGELOG.md) lists every change.
 
+## From 0.12 to 0.13
+
+Raise this dependency to `0.13`, with `mcp` together with `laravel-rust-mcp-access` 0.13 and `laravel-rust-api-tokens`
+0.9. An application that collects the menu entries of several of this author's packages in one list raises them in the
+same step: `MenuItem` is one type only where they use the same `laravel-rust-support`, here 0.2.
+
+The API you use stays the same. The log says its own actions and tools in the
+request's language, with their German in the package; a `translate` of your own keeps working, and takes the package's
+German when it ends with `term.translated()` instead of `term.english()`. While `APP_DEBUG` is on, a watched model
+changed outside a transaction logs a warning: put the change into `db::transaction`. `require_transaction(true)` makes
+it an error. With `ui`, run `laravel audit:ui` and `laravel wayfinder:generate`, as after every update.
+
 ## From 0.11 to 0.12
 
 Upgrade the application to laravel-rust 0.5 first, as its `docs/upgrade.md` describes, and raise this dependency
