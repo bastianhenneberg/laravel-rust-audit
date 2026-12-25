@@ -308,3 +308,28 @@ async fn agents_read_nothing_until_the_application_lets_them(app: Application) -
 
     Ok(())
 }
+
+// A change an agent makes and the log can't record doesn't happen: the entry is written in the call's transaction.
+#[laravel::test(app = create_mcp)]
+async fn a_change_through_an_agent_that_the_log_refuses_is_undone(app: Application) -> laravel::Result<()> {
+    if db::default_connection()?.driver() != db::Driver::Postgres {
+        return Ok(());
+    }
+    let bob = User::member().await?;
+    db::query!(
+        "CREATE FUNCTION refuse_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$"
+    )
+    .statement()
+    .await?;
+    db::query!(
+        "CREATE TRIGGER refuse_audit BEFORE INSERT ON audit_entries FOR EACH ROW EXECUTE FUNCTION refuse_audit()"
+    )
+    .statement()
+    .await?;
+
+    let answer = call_as_agent(&app, "Bob;person;chat", "users_promote_self", json!({})).await;
+
+    assert_eq!(answer["isError"], json!(true), "{answer}");
+    assert!(!User::find_or_fail(bob.id).await?.is_admin);
+    Ok(())
+}
