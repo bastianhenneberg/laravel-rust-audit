@@ -79,6 +79,18 @@ fn who(actor: &Actor) -> String {
             token_name,
             ..
         } => format!("{name} ({kind}:{id}) with {token_name}"),
+        Actor::Agent {
+            kind,
+            id,
+            name,
+            principal,
+            session,
+        } => {
+            let session = session
+                .as_ref()
+                .map_or_else(String::new, |session| format!(" ({session})"));
+            format!("{name} ({kind}:{id}) through an agent for {principal}{session}")
+        }
         Actor::Guest => "guest".to_owned(),
         Actor::Console { command: Some(command) } => format!("console ({command})"),
         Actor::Schedule { task } => format!("schedule ({task})"),

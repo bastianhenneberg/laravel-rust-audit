@@ -1,5 +1,7 @@
 //! The audit log as an application uses it: what it records, its pages, its commands and its tools.
 
+#[cfg(feature = "mcp")]
+mod agents;
 mod boot;
 mod commands;
 mod common;

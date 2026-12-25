@@ -165,9 +165,9 @@ impl Hidden {
 /// A page of the entries `filter` asks for, newest first, [`PER_PAGE`] to a page, for `viewer`: what the page lists,
 /// for an application's own uses.
 ///
-/// It knows the account, not a token. A route or tool of your own that answers to a token that may see less than its
-/// holder hides what the token keeps back itself, as the package's MCP tools do with `AuditHolder::hidden_through` and
-/// `hidden_kinds_through` (feature `mcp`).
+/// It knows the account, not a token or an agent. A route or tool of your own that answers to one that may see less
+/// than its holder hides what it doesn't see itself, as the package's MCP tools do with `AuditHolder::hidden_through`
+/// and `hidden_kinds_through` (feature `mcp`).
 ///
 /// # Errors
 ///
@@ -209,7 +209,7 @@ pub(crate) async fn newest(filter: &AuditFilter, limit: u64) -> laravel::Result<
 
 /// The entry `id`, for `viewer`.
 ///
-/// Like [`list`], it knows the account, not a token.
+/// Like [`list`], it knows the account, not a token or an agent.
 ///
 /// # Errors
 ///

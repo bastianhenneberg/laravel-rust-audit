@@ -18,7 +18,7 @@ describe.each(['de', 'en'])('Show (%s)', (locale) => {
 
     function show(shown: AuditShownEntry = entry) {
         inLocale(locale);
-        render(
+        return render(
             <Ui>
                 <Show entry={shown} index={index} />
             </Ui>,
@@ -96,6 +96,20 @@ describe.each(['de', 'en'])('Show (%s)', (locale) => {
         expect(within(details).getAllByText(t('audit.entry.none')).length).toBe(1);
         const context = screen.getByRole('region', { name: t('audit.entry.context') });
         expect(within(context).getByText(isolated('trial'))).toBeTruthy();
+    });
+
+    it('names whom an agent acts for, its session if it has one, and the account it acts as', () => {
+        const agent = { type: 'agent', kind: 'user', id: 1, name: 'Root', principal: 'job:42' } as const;
+        const words = { principal: isolated('job:42'), name: isolated('Root') };
+
+        const { unmount } = show({ ...entry, actor: { ...agent, session: 'support' } });
+        expect(
+            screen.getByText(t('audit.actor.agent_in', { ...words, session: isolated('support') })).textContent,
+        ).toMatch(locale === 'de' ? /^Agent für / : /^Agent for /);
+        unmount();
+
+        show({ ...entry, actor: { ...agent, session: null } });
+        expect(screen.getByText(t('audit.actor.agent', words))).toBeTruthy();
     });
 
     it("shows switches as on and off and lists as words, in the reader's language", () => {

@@ -14,6 +14,9 @@ const LONGEST_TEXT: usize = 1000;
 /// The longest name an entry keeps, in characters: the columns hold 255.
 const LONGEST_LABEL: usize = 255;
 
+/// The longest text an entry keeps of whom an agent acts for and of its session, in characters, as its columns hold.
+const LONGEST_AGENT: usize = 256;
+
 /// A value as an entry keeps it: texts no longer than [`LONGEST_TEXT`] and without control characters but line breaks
 /// and tabs, and in an object at any depth, the value of every field whose name marks a secret removed.
 pub(crate) fn value(value: &Value, secret_names: &SecretNames) -> Value {
@@ -49,6 +52,11 @@ fn field(name: &str, value: &Value, secret_names: &SecretNames) -> Value {
 /// A name as an entry keeps it, on one line: no longer than its column holds, without control characters.
 pub(crate) fn label(name: &str) -> String {
     cleaned(&shortened(name, LONGEST_LABEL), Keep::Nothing)
+}
+
+/// Whom an agent acts for, or its session, as an entry keeps it: as a [`label`], in its own columns' length.
+pub(crate) fn agent_label(name: &str) -> String {
+    cleaned(&shortened(name, LONGEST_AGENT), Keep::Nothing)
 }
 
 fn shortened(text: &str, longest: usize) -> String {

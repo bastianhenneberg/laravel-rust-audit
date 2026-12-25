@@ -28,6 +28,8 @@ pub(crate) struct AuditRecord {
     pub(crate) actor_label: Option<String>,
     pub(crate) token_id: Option<i64>,
     pub(crate) token_name: Option<String>,
+    pub(crate) agent_principal: Option<String>,
+    pub(crate) agent_session: Option<String>,
     pub(crate) changes: Json<Vec<FieldChange>>,
     pub(crate) context: Option<Json<Map<String, Value>>>,
     pub(crate) request_id: Option<String>,
@@ -104,6 +106,13 @@ impl From<AuditRecord> for AuditEntry {
                 record.actor_label.unwrap_or_default(),
                 token_id,
                 record.token_name.unwrap_or_default(),
+            ),
+            (_, Some(id), None) if record.agent_principal.is_some() => Actor::agent(
+                record.actor_type,
+                id,
+                record.actor_label.unwrap_or_default(),
+                record.agent_principal.unwrap_or_default(),
+                record.agent_session,
             ),
             // The table's checks keep an id and a name with every account, and a name with every token, so the
             // defaults are never read.
@@ -347,7 +356,7 @@ async fn write_as(
 /// written once or not at all.
 async fn insert_once(rows: Vec<AuditRecordRow>) -> laravel::Result<()> {
     if laravel::db::in_transaction()? {
-        AuditRecord::insert(rows).await?;
+        Box::pin(AuditRecord::insert(rows)).await?;
         return Ok(());
     }
     Box::pin(laravel::db::transaction(async |_| {
@@ -382,33 +391,68 @@ pub(crate) async fn write_batch(
     insert_once(rows).await
 }
 
-/// The actor's columns: its kind, id and name, and the token's id and name, each name kept as a label.
-fn stored_actor(actor: Actor) -> (String, Option<i64>, Option<String>, Option<i64>, Option<String>) {
-    match actor {
-        Actor::Account { kind, id, name } => (kind, Some(id), Some(stored::label(&name)), None, None),
-        Actor::Token {
+/// The actor's columns, each name kept as a label.
+#[derive(Clone, Default)]
+struct StoredActor {
+    kind: String,
+    id: Option<i64>,
+    label: Option<String>,
+    token_id: Option<i64>,
+    token_name: Option<String>,
+    agent_principal: Option<String>,
+    agent_session: Option<String>,
+}
+
+impl StoredActor {
+    fn nobody(kind: &str, label: Option<&str>) -> Self {
+        Self {
+            kind: kind.to_owned(),
+            label: label.map(stored::label),
+            ..Self::default()
+        }
+    }
+
+    fn account(kind: String, id: i64, name: &str) -> Self {
+        Self {
             kind,
-            id,
-            name,
-            token_id,
-            token_name,
-        } => (
-            kind,
-            Some(id),
-            Some(stored::label(&name)),
-            Some(token_id),
-            Some(stored::label(&token_name)),
-        ),
-        Actor::Guest => (GUEST.to_owned(), None, None, None, None),
-        Actor::Console { command } => (
-            CONSOLE.to_owned(),
-            None,
-            command.map(|command| stored::label(&command)),
-            None,
-            None,
-        ),
-        Actor::Schedule { task } => (SCHEDULE.to_owned(), None, Some(stored::label(&task)), None, None),
-        Actor::System => (SYSTEM.to_owned(), None, None, None, None),
+            id: Some(id),
+            label: Some(stored::label(name)),
+            ..Self::default()
+        }
+    }
+}
+
+impl From<Actor> for StoredActor {
+    fn from(actor: Actor) -> Self {
+        match actor {
+            Actor::Account { kind, id, name } => Self::account(kind, id, &name),
+            Actor::Token {
+                kind,
+                id,
+                name,
+                token_id,
+                token_name,
+            } => Self {
+                token_id: Some(token_id),
+                token_name: Some(stored::label(&token_name)),
+                ..Self::account(kind, id, &name)
+            },
+            Actor::Agent {
+                kind,
+                id,
+                name,
+                principal,
+                session,
+            } => Self {
+                agent_principal: Some(stored::agent_label(&principal)),
+                agent_session: session.as_deref().map(stored::agent_label),
+                ..Self::account(kind, id, &name)
+            },
+            Actor::Guest => Self::nobody(GUEST, None),
+            Actor::Console { command } => Self::nobody(CONSOLE, command.as_deref()),
+            Actor::Schedule { task } => Self::nobody(SCHEDULE, Some(&task)),
+            Actor::System => Self::nobody(SYSTEM, None),
+        }
     }
 }
 
@@ -416,11 +460,7 @@ fn stored_actor(actor: Actor) -> (String, Option<i64>, Option<String>, Option<i6
 struct Written {
     secret_names: SecretNames,
     occurred_at: Timestamp,
-    actor_type: String,
-    actor_id: Option<i64>,
-    actor_label: Option<String>,
-    token_id: Option<i64>,
-    token_name: Option<String>,
+    actor: StoredActor,
     request_id: Option<String>,
     ip: Option<String>,
 }
@@ -447,23 +487,18 @@ impl Written {
     /// Who writes now. Fails for an actor whose kind can't be stored.
     fn now(settings: &Settings) -> laravel::Result<Self> {
         let actor = actor::current();
-        if let Actor::Account { kind, .. } | Actor::Token { kind, .. } = &actor
+        if let Actor::Account { kind, .. } | Actor::Token { kind, .. } | Actor::Agent { kind, .. } = &actor
             && let Some(fault) = actor_kind_fault(kind)
         {
             return Err(laravel::Error::msg(format!("the audit actor kind `{kind}` {fault}")));
         }
         let origin = Origin::current();
-        let (actor_type, actor_id, actor_label, token_id, token_name) = stored_actor(actor);
         let ip = if settings.keeps_ip { origin.ip } else { None };
 
         Ok(Self {
             secret_names: settings.secret_names.clone(),
             occurred_at: laravel::now().timestamp(),
-            actor_type,
-            actor_id,
-            actor_label,
-            token_id,
-            token_name,
+            actor: actor.into(),
             request_id: origin.request_id,
             ip,
         })
@@ -493,17 +528,20 @@ impl Written {
         context: Option<Json<Map<String, Value>>>,
         batch: Option<&Batch>,
     ) -> AuditRecordRow {
+        let actor = self.actor.clone();
         row!(AuditRecord {
             occurred_at: self.occurred_at,
             action: action.name().to_owned(),
             subject_type: subject.kind,
             subject_id: subject.key,
             subject_label: stored::label(&subject.label),
-            actor_type: self.actor_type.clone(),
-            actor_id: self.actor_id,
-            actor_label: self.actor_label.clone(),
-            token_id: self.token_id,
-            token_name: self.token_name.clone(),
+            actor_type: actor.kind,
+            actor_id: actor.id,
+            actor_label: actor.label,
+            token_id: actor.token_id,
+            token_name: actor.token_name,
+            agent_principal: actor.agent_principal,
+            agent_session: actor.agent_session,
             changes: self.kept(changes),
             context: context,
             request_id: self.request_id.clone(),

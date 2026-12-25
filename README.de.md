@@ -20,8 +20,8 @@ Das ist ein Community-Paket. Laravel stellt es nicht her, pflegt es nicht und be
   Transaktion beim Entwickeln und Testen einen Fehler.
 - **Nur die Spalten, die du nennst**, über die typisierten Spalten des Models. Ein Passwort kommt maskiert hinein: Das
   Log hält fest, dass es sich geändert hat, nie, was es enthält.
-- **Wer, nicht nur was.** Ein Eintrag nennt das angemeldete Konto, ein Token und seinen Inhaber, einen Gast, die
-  Konsole oder eine geplante Aufgabe, mit der ID und Adresse der Anfrage.
+- **Wer, nicht nur was.** Ein Eintrag nennt das angemeldete Konto, ein Token oder einen Agenten und den Inhaber, einen
+  Gast, die Konsole oder eine geplante Aufgabe, mit der ID und Adresse der Anfrage.
 - **Auch deine eigenen Aktionen**, etwa das Einschalten eines Moduls, einmal deklariert und beim Start der Anwendung
   geprüft.
 - **Begrenzt aufbewahrt**: 365 Tage, wenn du nichts anderes wählst, täglich in Stapeln gelöscht.

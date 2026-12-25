@@ -22,7 +22,7 @@ const ORIGIN: &str = "laravel_rust_audit.origin";
 /// Who made a change.
 ///
 /// There is no "unknown". A request in the `web` group is someone signed in or a guest, one in the `api` group a
-/// guest until the code names a token's holder with [`act_as`], as `mcp::attributed` does for every MCP tool. A
+/// guest until the code names who calls with [`act_as`], as `mcp::attributed` does for every MCP tool. A
 /// scheduled task is [`Schedule`](Actor::Schedule), a console command run by hand
 /// [`Console`](Actor::Console), and a job acts as the one who dispatched it. [`System`](Actor::System) is what is left:
 /// the server or a queue worker on its own, such as a job nobody dispatched from a request, command or task.
@@ -56,6 +56,20 @@ pub enum Actor {
         token_id: i64,
         /// The token's name at the time.
         token_name: String,
+    },
+    /// An agent acting as an account without a token, such as through an entrance of laravel-rust-mcp-access.
+    #[non_exhaustive]
+    Agent {
+        /// What kind of account the agent acts as, such as `user`.
+        kind: String,
+        /// The account's key.
+        id: i64,
+        /// The account's name at the time.
+        name: String,
+        /// Whom it acts for, such as `person` or `job:42`.
+        principal: String,
+        /// Its session, if it named one.
+        session: Option<String>,
     },
     /// Someone not signed in, such as a person registering or resetting their password.
     Guest,
@@ -105,6 +119,24 @@ impl Actor {
         }
     }
 
+    /// An agent acting as the account `kind` and `id` for `principal`, in `session` if it named one.
+    #[must_use]
+    pub fn agent(
+        kind: impl Into<String>,
+        id: i64,
+        name: impl Into<String>,
+        principal: impl Into<String>,
+        session: Option<String>,
+    ) -> Self {
+        Actor::Agent {
+            kind: kind.into(),
+            id,
+            name: name.into(),
+            principal: principal.into(),
+            session,
+        }
+    }
+
     /// Someone running `command` at the console.
     #[must_use]
     pub fn console(command: impl Into<String>) -> Self {
@@ -123,7 +155,9 @@ impl Actor {
     #[must_use]
     pub fn reference(&self) -> Option<String> {
         match self {
-            Actor::Account { kind, id, .. } | Actor::Token { kind, id, .. } => Some(format!("{kind}:{id}")),
+            Actor::Account { kind, id, .. } | Actor::Token { kind, id, .. } | Actor::Agent { kind, id, .. } => {
+                Some(format!("{kind}:{id}"))
+            }
             Actor::Guest | Actor::Console { .. } | Actor::Schedule { .. } | Actor::System => None,
         }
     }
@@ -132,7 +166,8 @@ impl Actor {
 /// Have the entries written from here on, in this request, command or job and the jobs it dispatches, name `actor`.
 ///
 /// The log finds who is signed in, a guest and a scheduled task by itself. A token guard calls this with
-/// [`Actor::token`] once it knows the token, and a console command names itself with [`Actor::console`].
+/// [`Actor::token`] once it knows the token, code that let an agent in with [`Actor::agent`], and a console command
+/// names itself with [`Actor::console`].
 pub fn act_as(actor: &Actor) {
     laravel::context::add_hidden(ACTOR, actor);
 }

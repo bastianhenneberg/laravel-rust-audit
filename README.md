@@ -19,8 +19,8 @@ This is a community package. It is not made, maintained or endorsed by Laravel.
   `require_transaction` turns one that isn't into an error while you develop and test.
 - **Only the columns you name**, by the model's typed columns. A password goes in masked: the log keeps that it
   changed, never what it holds.
-- **Who, not just what.** An entry names the signed-in account, a token and its holder, a guest, the console or a
-  scheduled task, with the request's ID and address.
+- **Who, not just what.** An entry names the signed-in account, a token or an agent and its holder, a guest, the
+  console or a scheduled task, with the request's ID and address.
 - **Your own actions too**, such as switching a module on, declared once and checked when the application boots.
 - **Kept for a limited time**: 365 days unless you choose otherwise, deleted daily in batches.
 - **Your users, your rules.** Your user type says who may read the log; anyone else gets `404`.

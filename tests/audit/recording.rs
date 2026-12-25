@@ -554,6 +554,50 @@ async fn the_table_refuses_an_actor_that_doesnt_fit_its_type(_app: Application) 
 }
 
 #[laravel::test(app = common::create)]
+async fn the_table_refuses_an_agent_that_is_no_account_or_has_a_token(_app: Application) -> laravel::Result<()> {
+    let row = |actor_id: Option<i64>, token: Option<i64>, principal: Option<&str>, session: Option<&str>| {
+        let (actor_type, actor_label) = match actor_id {
+            Some(_) => ("user", Some("Ada")),
+            None => ("system", None),
+        };
+        db::values! {
+            occurred_at: laravel::now().timestamp(),
+            action: "created",
+            subject_type: "user",
+            subject_id: "1",
+            subject_label: "Ada",
+            actor_type: actor_type,
+            actor_id: actor_id,
+            actor_label: actor_label,
+            token_id: token,
+            token_name: token.map(|_| "Laptop"),
+            agent_principal: principal,
+            agent_session: session,
+            changes: db::Json(Vec::<Value>::new()),
+        }
+    };
+
+    for refused in [
+        row(None, None, Some("person"), None),
+        row(Some(1), Some(7), Some("person"), None),
+        row(Some(1), None, None, Some("support")),
+    ] {
+        let _refused: laravel::Error = db::table("audit_entries")
+            .insert(refused)
+            .await
+            .expect_err("the table refuses it");
+    }
+    for kept in [
+        row(Some(1), None, Some("person"), None),
+        row(Some(1), None, Some("job:42"), Some("support")),
+    ] {
+        db::table("audit_entries").insert(kept).await?;
+    }
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn a_read_names_who_read_which_record_and_why_never_what_it_holds(_app: Application) -> laravel::Result<()> {
     let admin = User::admin().await?;
     let bob = User::member().await?;

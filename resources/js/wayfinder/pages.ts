@@ -5,7 +5,7 @@
  * Who made a change.
  *
  * There is no "unknown". A request in the `web` group is someone signed in or a guest, one in the `api` group a
- * guest until the code names a token's holder with [`act_as`], as `mcp::attributed` does for every MCP tool. A
+ * guest until the code names who calls with [`act_as`], as `mcp::attributed` does for every MCP tool. A
  * scheduled task is [`Schedule`](Actor::Schedule), a console command run by hand
  * [`Console`](Actor::Console), and a job acts as the one who dispatched it. [`System`](Actor::System) is what is left:
  * the server or a queue worker on its own, such as a job nobody dispatched from a request, command or task.
@@ -44,7 +44,27 @@ token_id: number,
 /**
  * The token's name at the time.
  */
-token_name: string, } | { "type": "guest" } | { "type": "console", 
+token_name: string, } | { "type": "agent", 
+/**
+ * What kind of account the agent acts as, such as `user`.
+ */
+kind: string, 
+/**
+ * The account's key.
+ */
+id: number, 
+/**
+ * The account's name at the time.
+ */
+name: string, 
+/**
+ * Whom it acts for, such as `person` or `job:42`.
+ */
+principal: string, 
+/**
+ * Its session, if it named one.
+ */
+session: string | null, } | { "type": "guest" } | { "type": "console", 
 /**
  * The command, such as `audit:disable`, where it is known: the framework doesn't tell which command runs,
  * so a command names itself with [`Actor::console`].

@@ -10,7 +10,7 @@
 | Feature | Default | What it does |
 | --- | --- | --- |
 | `ui` | no | The pages, rendered with Inertia, their props typed in Rust for `wayfinder:generate`, and `laravel audit:ui`. Without it the same routes answer JSON. Brings `typescript` along. |
-| `mcp` | no | The log's tools for MCP clients, on [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.11, and `mcp::attributed`, which names a token's holder for every tool. |
+| `mcp` | no | The log's tools for MCP clients, on [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.14, and `mcp::attributed`, which names who calls for every tool. |
 | `typescript` | no | `ts_rs::TS` for the types the pages show, with an `Audit` prefix (`AuditActor`, `AuditEntry`, …). |
 
 # 1. Install
@@ -612,6 +612,7 @@ pub async fn role_updated(event: Event<RoleUpdated>) -> laravel::Result<()> {
 | --- | --- |
 | A request of the `web` group | `Account`, the signed-in account, or `Guest` |
 | An MCP tool, through `mcp::attributed` | `Token`, the token's holder and the token |
+| The same, called by an agent through an entrance | `Agent`, the account it acts as, whom it acts for and its session |
 | A request of the `api` group | `Guest`, until the code behind its guard calls `act_as` |
 | A scheduled task | `Schedule`, with the task's name |
 | A command run by hand | `Console`, with the command where it names itself |
@@ -713,7 +714,9 @@ With `mcp`, `laravel_rust_audit::mcp::tools(area)` gives the log's tools for one
 sees them listed.
 
 Hand every tool of your application through `mcp::attributed`, so that what a tool changes is written as its token
-holder's, with the token, rather than as a guest's:
+holder's, with the token, rather than as a guest's. Do the same with the tools of an entrance of your own: a call
+through one comes from an agent, without a token, and its entry names the account, whom the agent acted for and its
+session:
 
 ```rust,no_run
 # #[cfg(feature = "mcp")]
@@ -783,16 +786,17 @@ McpAccessServiceProvider::new(laravel_rust_audit::mcp::attributed(tools))
 # fn main() {}
 ```
 
-Your token holder names the person behind a token through `AuditHolder`, and what a token keeps from them besides what
-they don't see anyway. A holder who is no person, such as a service account, finds nothing:
+Your token holder names the person behind a call through `AuditHolder`, and what a token or an agent, told apart by
+`CalledBy`, doesn't see besides what the person doesn't see anyway. A holder who is no person, such as a service
+account, finds nothing:
 
 ```rust,no_run
 # #[cfg(feature = "mcp")]
 # mod example {
 # use laravel::prelude::*;
 # use laravel_rust_mcp_access::McpArea;
-use laravel_rust_api_tokens::ApiToken;
-use laravel_rust_audit::mcp::{AuditHolder, Kind};
+use laravel_rust_mcp_access::Agent;
+use laravel_rust_audit::mcp::{AuditHolder, CalledBy, Kind};
 use laravel_rust_audit::Subject;
 
 impl AuditHolder for User {
@@ -802,19 +806,31 @@ impl AuditHolder for User {
         Some(self)
     }
 
-    async fn hidden_through(&self, token: &ApiToken) -> laravel::Result<Vec<Subject>> {
-        if token.can(Area::Admin.ability()) {
+    async fn agent_may_read_audit(&self, agent: &Agent) -> laravel::Result<bool> {
+        Ok(agent.principal() == "person")
+    }
+
+    async fn hidden_through(&self, called_by: CalledBy<'_>) -> laravel::Result<Vec<Subject>> {
+        if reaches_admin(called_by) {
             return Ok(Vec::new());
         }
         let others = User::query().filter(User::is_super_admin.eq(true) & User::id.ne(self.id)).get().await?;
         Ok(others.iter().map(Subject::of).collect())
     }
 
-    fn hidden_kinds_through(&self, token: &ApiToken) -> Vec<Kind> {
-        if token.can(Area::Admin.ability()) {
+    fn hidden_kinds_through(&self, called_by: CalledBy<'_>) -> Vec<Kind> {
+        if reaches_admin(called_by) {
             return Vec::new();
         }
         vec![Kind::of::<Role>(), Kind::named("module")]
+    }
+}
+
+/// An agent holds no abilities: it sees as little as a token without the area.
+fn reaches_admin(called_by: CalledBy<'_>) -> bool {
+    match called_by {
+        CalledBy::Token(token) => token.can(Area::Admin.ability()),
+        CalledBy::Agent(_) => false,
     }
 }
 
@@ -887,17 +903,24 @@ tools.extend(laravel_rust_audit::mcp::tools::<User>(Area::Admin));
 
 Each tool asks `may_read_audit` before it reads its arguments and answers "not found" to anyone who may not read. It
 leaves out the entries the person doesn't see on the pages (`hidden_in_audit`), which no token can show, and besides
-those about what `hidden_through` names for the token it is called with: a token held to less than its holder, such as
+those about what `hidden_through` names for who called: a token held to less than its holder, such as
 an everyday one without the administration's area, sees less than the person. `hidden_through` has no default, so that
-every application decides what its tokens see. A token that doesn't reach a whole kind of records, such as the roles of
-an area it isn't given, names the kind in `hidden_kinds_through` rather than each of its records in `hidden_through`:
-the tools leave out every entry about a record of that kind and every entry an account of that kind made, at the same
-cost however many there are. `Kind::of::<Role>()` is a model's kind by its morph name, which the compiler checks;
-`Kind::named` is for a kind that is no model, as in `Subject::named`; a kind that can't be one, such as `Module`, fails
-the tool rather than hide nothing. Without it a token keeps no kind back. `audit_entries_list` takes the filters of the
-page and answers `entries`, `next` (the `cursor` of the following page), `query` and `actions`; `audit_entry_show` takes
-an `id`. The tools' descriptions are `AuditTerm::Tool` terms, which `AuditHolder::describe` translates, by default
-through the person's `translate`; override it to describe them to a service account in its language too.
+every application decides what its tokens and agents see. For a token that doesn't reach a whole kind of records, such
+as the roles of an area it isn't given, name the kind in `hidden_kinds_through` rather than each of its records in
+`hidden_through`: the tools leave out every entry about a record of that kind and every entry an account of that kind
+made, at the same cost however many there are. `Kind::of::<Role>()` is a model's kind by its morph name, which the
+compiler checks; `Kind::named` is for a kind that is no model, as in `Subject::named`; a kind that can't be one, such as
+`Module`, fails the tool rather than hide nothing. Without it no kind is kept back. `audit_entries_list` takes the
+filters of the page and answers `entries`, `next` (the `cursor` of the following page), `query` and `actions`;
+`audit_entry_show` takes an `id`. The tools' descriptions are `AuditTerm::Tool` terms, which `AuditHolder::describe`
+translates, by default through the person's `translate`; override it to describe them to a service account in its
+language too.
+
+An agent, which calls through an entrance of your own, may not read the log, whatever its person may, until
+`agent_may_read_audit` says so, as above for one that acts for the person rather than on a job. Until then it reads
+"Agents may not read the audit log here." instead of "not found", so that it can tell its person; an agent of someone
+who may not read the log still finds nothing. One that is let in sees what `hidden_through` and `hidden_kinds_through`
+leave it. The `match` on `CalledBy` has you say what that is: above as little as a token without the area.
 
 # The routes
 
@@ -921,8 +944,8 @@ through the person's `translate`; override it to describe them to a service acco
 
 Leave the `ui` feature off: the same routes answer JSON for pages of your own (see [The routes](#the-routes)), and
 `laravel_rust_audit::list` and `find` return the entries as typed values, each asking `may_read_audit` and
-`hidden_in_audit` first. They know the account, not a token: a route or tool of your own that answers to a token that
-may see less than its holder hides what the token keeps back itself, as the package's MCP tools do with `hidden_through`
+`hidden_in_audit` first. They know the account, not a token or an agent: a route or tool of your own that answers to one
+that may see less than its holder hides what it doesn't see itself, as the package's MCP tools do with `hidden_through`
 and `hidden_kinds_through`. With `typescript` their types come as TypeScript too.
 
 # Updating

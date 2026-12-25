@@ -1,4 +1,5 @@
 {
+    "Agents may not read the audit log here.": "Agenten dürfen das Änderungsprotokoll hier nicht lesen.",
     "Audit log switched": "Änderungsprotokoll umgeschaltet",
     "Created": "Angelegt",
     "Deleted": "Gelöscht",

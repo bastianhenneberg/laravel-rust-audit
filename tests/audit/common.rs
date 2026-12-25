@@ -348,19 +348,19 @@ pub mod mcp {
     use laravel::foundation::ApplicationBuilder;
     use laravel::testing::TestResponse;
     use laravel::testing::prelude::*;
-    use laravel_rust_api_tokens::{Abilities, Ability, ApiToken, ApiTokensServiceProvider, HasApiTokens, USER};
+    use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider, HasApiTokens, USER};
     use laravel_rust_audit::Subject;
-    use laravel_rust_audit::mcp::{AuditHolder, Kind};
+    use laravel_rust_audit::mcp::{AuditHolder, CalledBy, Kind};
     use std::sync::Arc;
 
     use laravel::model::update;
     use laravel_rust_mcp_access::{
-        Access, Called, Effect, McpAccessServiceProvider, McpArea, McpHolder, McpRequest, NewToken, Notice, Reach,
-        SwitchedOn, Tool, WRITE, issue,
+        Access, Agent, Called, Caller, Effect, McpAccessServiceProvider, McpArea, McpEntrance, McpHolder, McpRequest,
+        NewToken, Notice, Reach, SwitchedOn, Tool, WRITE, issue,
     };
     use serde_json::{Map, Value};
 
-    use super::{User, configure};
+    use super::{Rename, User, configure};
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct Audit;
@@ -425,10 +425,18 @@ pub mod mcp {
             (self.name != "Robot").then_some(self)
         }
 
+        /// An agent acting for the person reads the log, one doing a job doesn't.
+        fn agent_may_read_audit(&self, agent: &Agent) -> impl Future<Output = laravel::Result<bool>> + Send {
+            std::future::ready(Ok(agent.principal() == "person"))
+        }
+
         /// A token that only reads stands for an everyday one, held to less than its holder: it doesn't see the
-        /// other administrators either. One that writes keeps nothing from its holder.
-        fn hidden_through(&self, token: &ApiToken) -> impl Future<Output = laravel::Result<Vec<Subject>>> + Send {
-            let everyday = !token.can(WRITE);
+        /// other administrators either, and an agent as little. One that writes keeps nothing from its holder.
+        fn hidden_through(
+            &self,
+            called_by: CalledBy<'_>,
+        ) -> impl Future<Output = laravel::Result<Vec<Subject>>> + Send {
+            let everyday = !writes(called_by);
             async move {
                 if !everyday {
                     return Ok(Vec::new());
@@ -443,14 +451,21 @@ pub mod mcp {
 
         /// An everyday token doesn't see the modules either, nor what a service account did. Typo misspells the second
         /// kind.
-        fn hidden_kinds_through(&self, token: &ApiToken) -> Vec<Kind> {
+        fn hidden_kinds_through(&self, called_by: CalledBy<'_>) -> Vec<Kind> {
             if self.name == "Typo" {
                 return vec![Kind::named("module"), Kind::named("Service")];
             }
-            if token.can(WRITE) {
+            if writes(called_by) {
                 return Vec::new();
             }
             vec![Kind::named("module"), Kind::named(SERVICE_ACCOUNT)]
+        }
+    }
+
+    fn writes(called_by: CalledBy<'_>) -> bool {
+        match called_by {
+            CalledBy::Token(token) => token.can(WRITE),
+            CalledBy::Agent(_) => false,
         }
     }
 
@@ -464,15 +479,78 @@ pub mod mcp {
                         .prefix("aud")
                         .abilities(Abilities::new(laravel_rust_mcp_access::abilities::<Audit>())),
                 );
-                let mut tools = laravel_rust_audit::mcp::tools::<User>(Audit);
-                tools.push(Arc::new(Promote));
-                providers.add(McpAccessServiceProvider::new(laravel_rust_audit::mcp::attributed(
-                    tools,
-                )));
+                providers.add(McpAccessServiceProvider::new(tools()).entrance::<Agents>());
             })
             .with_routing(|routing, _| {
-                routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
+                routing
+                    .api(|route| {
+                        laravel_rust_mcp_access::routes::<User>(route);
+                        laravel_rust_mcp_access::entrance_routes::<Agents>(route, "/agents/mcp");
+                    })
+                    .api_prefix("");
             })
+    }
+
+    fn tools() -> Vec<Arc<dyn Tool<User>>> {
+        let mut tools = laravel_rust_audit::mcp::tools::<User>(Audit);
+        tools.push(Arc::new(Promote));
+        laravel_rust_audit::mcp::attributed(tools)
+    }
+
+    /// Agents of a server the application trusts, each naming the account, whom it acts for and its session in a
+    /// header, separated by `;`.
+    pub struct Agents;
+
+    impl McpEntrance for Agents {
+        type Holder = User;
+
+        const NAME: &'static str = "agents";
+
+        fn tools() -> Vec<Arc<dyn Tool<User>>> {
+            let mut tools = tools();
+            tools.extend(laravel_rust_audit::mcp::attributed(vec![Arc::new(RenameLater)]));
+            tools
+        }
+
+        async fn caller(request: &Request) -> laravel::Result<Option<Caller<User>>> {
+            let Some((user, agent)) = named(request).await? else {
+                return Ok(None);
+            };
+            Ok(Some(Caller::new(user, agent, Access::ReadWrite)))
+        }
+    }
+
+    /// The account and the agent the `x-agent` header names, if it does.
+    pub async fn named(request: &Request) -> laravel::Result<Option<(User, Agent)>> {
+        let Some(header) = request.header("x-agent") else {
+            return Ok(None);
+        };
+        let mut parts = header.split(';');
+        let (Some(name), Some(principal)) = (parts.next(), parts.next()) else {
+            return Ok(None);
+        };
+        let agent = match parts.next() {
+            Some(session) => Agent::new(principal).in_session(session),
+            None => Agent::new(principal),
+        };
+        let user = User::query().filter(User::name.eq(name)).first().await?;
+
+        Ok(user.map(|user| (user, agent)))
+    }
+
+    /// The result of `agent`, as the entrance reads its header, calling `tool` with `arguments`.
+    pub async fn call_as_agent(app: &Application, agent: &str, tool: &str, arguments: Value) -> Value {
+        let response = app
+            .post("/agents/mcp")
+            .header("x-agent", agent)
+            .header("mcp-protocol-version", "2025-11-25")
+            .json(json!({
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": { "name": tool, "arguments": arguments },
+            }))
+            .await;
+        response.assert_ok();
+        response.json()["result"].take()
     }
 
     pub fn create_mcp() -> Application {
@@ -512,6 +590,42 @@ pub mod mcp {
                 let mut user = user.clone();
                 update!(user { is_admin: true }).await?;
                 Ok(json!({ "promoted": true }))
+            })
+        }
+    }
+
+    /// A tool that has a job rename the caller.
+    struct RenameLater;
+
+    impl Tool<User> for RenameLater {
+        fn name(&self) -> &'static str {
+            "users_rename_later"
+        }
+
+        fn area(&self) -> Audit {
+            Audit
+        }
+
+        fn effect(&self) -> Effect {
+            Effect::Updates
+        }
+
+        fn description(&self, _: &User) -> String {
+            "Renames the caller, in a job.".to_owned()
+        }
+
+        fn input_schema(&self) -> Map<String, Value> {
+            Map::from_iter([("type".to_owned(), json!("object"))])
+        }
+
+        fn is_switched_on(&self) -> SwitchedOn<'_> {
+            Box::pin(laravel::feature::active(promoting))
+        }
+
+        fn call<'a>(&'a self, user: &'a User, _: Value, _: &'a McpRequest) -> Called<'a> {
+            Box::pin(async move {
+                Rename { user_id: user.id }.dispatch().await?;
+                Ok(json!({ "queued": true }))
             })
         }
     }

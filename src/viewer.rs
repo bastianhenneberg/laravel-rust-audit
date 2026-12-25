@@ -16,6 +16,9 @@ const ENTRIES_LIST: &str = "The audit log: who changed what on which record and 
     `kind:id`, or `guest`, `console`, `schedule` or `system`), to an action, to one change of many records (`batch`), \
     or to days. `next` is the `cursor` of the following page.";
 const ENTRY_SHOW: &str = "One entry of the audit log, with the old and new value of every column it recorded.";
+/// What an agent the application doesn't let read the log is told.
+#[cfg(any(test, feature = "mcp"))]
+pub(crate) const AGENTS_KEPT_OUT: &str = "Agents may not read the audit log here.";
 
 /// The application's user, whom the log asks whether they may read it, and in whose language it names actions, kinds
 /// of records and columns.
@@ -51,7 +54,8 @@ pub trait AuditViewer: Auditable + Authenticatable<Id = i64> {
     /// The accounts and records whose entries they don't see, such as accounts the application hides from everyone
     /// but themselves: an entry about one of them, or one an account among them made, is left out of every list and
     /// page of the log for them, as if it weren't there. Asked once on each of them; none unless the application says.
-    /// The log's MCP tools leave it out too, together with what `AuditHolder::hidden_through` names for their token.
+    /// The log's MCP tools leave it out too, together with what `AuditHolder::hidden_through` names for their token or
+    /// agent.
     ///
     /// ```no_run
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
@@ -190,7 +194,16 @@ mod tests {
     #[test]
     fn the_logs_own_words_are_translated_into_german() {
         let german: BTreeMap<String, String> = serde_json::from_str(include_str!("../lang/de.json")).unwrap();
-        let words = [CREATED, UPDATED, DELETED, READ, SWITCHED, ENTRIES_LIST, ENTRY_SHOW];
+        let words = [
+            CREATED,
+            UPDATED,
+            DELETED,
+            READ,
+            SWITCHED,
+            ENTRIES_LIST,
+            ENTRY_SHOW,
+            AGENTS_KEPT_OUT,
+        ];
 
         assert_eq!(
             german.keys().map(String::as_str).collect::<BTreeSet<_>>(),
