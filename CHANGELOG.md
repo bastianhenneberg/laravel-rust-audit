@@ -3,6 +3,33 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.14.0 – 2026-12-25
+
+The log names an agent that calls without a token, through an entrance of the application's own in
+laravel-rust-mcp-access 0.14, and lets it read only where the application says so.
+
+### Upgrading
+
+See [UPGRADING.md](UPGRADING.md): `AuditHolder::hidden_through` and `hidden_kinds_through` take a `CalledBy`, and a
+migration adds the agent's columns to the log.
+
+### Added
+
+- `Actor::Agent` and `Actor::agent`: an entry names the account an agent acts as, whom it acts for and its session, in
+  the new columns `agent_principal` and `agent_session` of `audit_entries`. `mcp::attributed` names an agent by itself,
+  the pages say "Agent for …" (`audit.actor.agent`, `audit.actor.agent_in`), and `audit:list` shows it. The filter
+  `actor=user:5` finds what agents did as the account, as it does for its tokens.
+- `mcp::CalledBy`, handed on from `laravel-rust-mcp-access`: the token or the agent that called.
+- `AuditHolder::agent_may_read_audit`: whether an agent may read the log. No unless the application says so; the tools
+  then answer "Agents may not read the audit log here." rather than "not found".
+
+### Changed
+
+- **Breaking:** with `mcp`, `AuditHolder::hidden_through` and `hidden_kinds_through` take `CalledBy<'_>` instead of
+  `&ApiToken`, and the package runs on `laravel-rust-mcp-access` 0.14.
+- The type `AuditActor` of the pages has a variant `agent`.
+- With `mcp`, the package no longer depends on `laravel-rust-api-tokens` itself.
+
 ## 0.13.0 – 2026-12-24
 
 Switching the log and its entry are one change, a watched model changed outside a transaction can be refused, and the

@@ -3,6 +3,23 @@
 Each step raises this package by one minor version; going further, take them one after another. The
 [CHANGELOG](CHANGELOG.md) lists every change.
 
+## From 0.13 to 0.14
+
+Raise this dependency to `0.14`, with `mcp` together with `laravel-rust-mcp-access` 0.14 and every other package of the
+application that runs on it. Run `laravel migrate`: a migration adds the agent's columns to `audit_entries`. With `ui`,
+run `laravel audit:ui`, then `laravel wayfinder:generate`.
+
+1. With `mcp`, change `token: &ApiToken` to `called_by: CalledBy<'_>` in your `hidden_through` and
+   `hidden_kinds_through`, with `use laravel_rust_audit::mcp::CalledBy`, and `match` on it: `CalledBy::Token(token)` is
+   the token as before, and for `CalledBy::Agent(agent)` you decide what an agent sees. It holds no abilities, so let it
+   see no more than a token without them.
+2. Agents that call through an entrance of laravel-rust-mcp-access may not read the log, and are told so. Answer
+   `agent_may_read_audit` in your `AuditHolder` to let them.
+3. Hand the tools of an entrance through `mcp::attributed` too, or their changes are written as a guest's.
+4. A `match` on `Actor` already has an arm for later variants; give `Actor::Agent` one of its own where you show who
+   acted. In TypeScript, `AuditActor` has the variant `agent`.
+5. Translate `audit.actor.agent` and `audit.actor.agent_in` where your application words the pages itself.
+
 ## From 0.12 to 0.13
 
 Raise this dependency to `0.13`, with `mcp` together with `laravel-rust-mcp-access` 0.13 and `laravel-rust-api-tokens`
