@@ -4,6 +4,7 @@
 use std::io::Write;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use laravel::auth::{Authenticatable, RememberToken};
 use laravel::config::database::ConnectionConfig;
@@ -122,7 +123,49 @@ pub fn provider() -> AuditServiceProvider<User> {
 }
 
 pub fn configure_with(provider: fn() -> AuditServiceProvider<User>) -> ApplicationBuilder {
+    wait_for_the_sqlite_connections_of_the_test_before();
     committing(provider).refresh_database()
+}
+
+/// laravel-rust 0.5.0 hands a test's copy of an SQLite database to the next test as soon as the test ends, while
+/// the thread of its connection is still rolling back and closing. The next test then finds the copy locked at boot
+/// ("database is locked" on `DELETE FROM refreshed_database`), most often under load. Each SQLite connection has a
+/// thread named `laravel-sqlite` that ends once the connection is closed, so the next test waits for those, ten
+/// seconds at most. Remove this and [`close`] once laravel-rust ships rust-framework#1456 (after 0.5.0), which keeps a
+/// test's database until its SQLite connections close.
+fn wait_for_the_sqlite_connections_of_the_test_before() {
+    let give_up_at = Instant::now() + SQLITE_CLOSE_LIMIT;
+    while has_open_sqlite_connections() && Instant::now() < give_up_at {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Ends `app` and waits until its SQLite connections are closed, for a test that builds another application after
+/// it. Within a test the waiting must not block: `app`'s connections close in a task on the test's own runtime.
+pub async fn close(app: Application) {
+    drop(app);
+    let give_up_at = Instant::now() + SQLITE_CLOSE_LIMIT;
+    while has_open_sqlite_connections() && Instant::now() < give_up_at {
+        laravel::task::sleep(5.milliseconds()).await;
+    }
+}
+
+const SQLITE_CLOSE_LIMIT: Duration = Duration::from_secs(10);
+
+/// Whether the tests run on SQLite and a thread of this process named `laravel-sqlite`, one for each open SQLite
+/// connection, is still there. Linux lists the threads in `/proc`; elsewhere this finds none, and tests don't wait.
+/// On the other databases tests run at the same time, and their connections to `second` aren't the test's to wait
+/// for.
+fn has_open_sqlite_connections() -> bool {
+    if !std::env::var("DATABASE_URL").is_ok_and(|url| url.starts_with("sqlite")) {
+        return false;
+    }
+    let Ok(threads) = std::fs::read_dir("/proc/self/task") else {
+        return false;
+    };
+    threads.flatten().any(|thread| {
+        std::fs::read_to_string(thread.path().join("comm")).is_ok_and(|name| name.trim_end() == "laravel-sqlite")
+    })
 }
 
 /// The application as it runs outside a test: each statement on the database at `DATABASE_URL` commits.
