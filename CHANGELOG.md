@@ -3,6 +3,19 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.15.0 – 2026-12-26
+
+With `mcp`, the log's tools run on laravel-rust-mcp-access 0.15, whose areas have a label made with `text!("…")`.
+
+### Upgrading
+
+See [UPGRADING.md](UPGRADING.md): with `mcp`, raise `laravel-rust-mcp-access` to 0.15 and `laravel-rust-api-tokens`
+to 0.10 with it, and wrap the labels of the areas' abilities in `text!`. Without `mcp` nothing changes.
+
+### Changed
+
+- **Breaking:** with `mcp`, `AuditHolder` and `mcp::tools` build on `laravel-rust-mcp-access` 0.15.
+
 ## 0.14.0 – 2026-12-25
 
 The log names an agent that calls without a token, through an entrance of the application's own in

@@ -391,7 +391,7 @@ pub mod mcp {
     use laravel::foundation::ApplicationBuilder;
     use laravel::testing::TestResponse;
     use laravel::testing::prelude::*;
-    use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider, HasApiTokens, USER};
+    use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider, HasApiTokens, USER, text};
     use laravel_rust_audit::Subject;
     use laravel_rust_audit::mcp::{AuditHolder, CalledBy, Kind};
     use std::sync::Arc;
@@ -412,7 +412,7 @@ pub mod mcp {
         const ALL: &'static [Self] = &[Audit];
 
         fn ability(self) -> Ability {
-            const AUDIT: Ability = Ability::new("audit", "Audit log").preselected();
+            const AUDIT: Ability = Ability::new("audit", text!("Audit log")).preselected();
             AUDIT
         }
     }

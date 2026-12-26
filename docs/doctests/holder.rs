@@ -10,9 +10,11 @@ impl laravel_rust_mcp_access::McpArea for Area {
     const ALL: &'static [Self] = &[Area::Administration, Area::Notes];
 
     fn ability(self) -> laravel_rust_api_tokens::Ability {
+        use laravel_rust_api_tokens::{Ability, text};
+
         match self {
-            Area::Administration => laravel_rust_api_tokens::Ability::new("administration", "Administration"),
-            Area::Notes => laravel_rust_api_tokens::Ability::new("notes", "Notes"),
+            Area::Administration => Ability::new("administration", text!("Administration")),
+            Area::Notes => Ability::new("notes", text!("Notes")),
         }
     }
 }

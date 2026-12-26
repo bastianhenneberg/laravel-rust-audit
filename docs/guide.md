@@ -10,7 +10,7 @@
 | Feature | Default | What it does |
 | --- | --- | --- |
 | `ui` | no | The pages, rendered with Inertia, their props typed in Rust for `wayfinder:generate`, and `laravel audit:ui`. Without it the same routes answer JSON. Brings `typescript` along. |
-| `mcp` | no | The log's tools for MCP clients, on [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.14, and `mcp::attributed`, which names who calls for every tool. |
+| `mcp` | no | The log's tools for MCP clients, on [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.15, and `mcp::attributed`, which names who calls for every tool. |
 | `typescript` | no | `ts_rs::TS` for the types the pages show, with an `Audit` prefix (`AuditActor`, `AuditEntry`, …). |
 
 # 1. Install
@@ -729,7 +729,7 @@ McpAccessServiceProvider::new(laravel_rust_audit::mcp::attributed(tools))
 # impl laravel_rust_mcp_access::McpArea for Area {
 #     const ALL: &'static [Self] = &[Area::Admin];
 #     fn ability(self) -> laravel_rust_api_tokens::Ability {
-#         laravel_rust_api_tokens::Ability::new("admin", "Administration")
+#         laravel_rust_api_tokens::Ability::new("admin", laravel_rust_api_tokens::text!("Administration"))
 #     }
 # }
 # #[laravel::model::model]
@@ -844,7 +844,7 @@ tools.extend(laravel_rust_audit::mcp::tools::<User>(Area::Admin));
 # impl laravel_rust_mcp_access::McpArea for Area {
 #     const ALL: &'static [Self] = &[Area::Admin];
 #     fn ability(self) -> laravel_rust_api_tokens::Ability {
-#         laravel_rust_api_tokens::Ability::new("admin", "Administration")
+#         laravel_rust_api_tokens::Ability::new("admin", laravel_rust_api_tokens::text!("Administration"))
 #     }
 # }
 # #[laravel::model::model]

@@ -3,6 +3,20 @@
 Each step raises this package by one minor version; going further, take them one after another. The
 [CHANGELOG](CHANGELOG.md) lists every change.
 
+## From 0.14 to 0.15
+
+Raise this dependency to `0.15`, with `mcp` together with `laravel-rust-mcp-access` 0.15 and `laravel-rust-api-tokens`
+0.10. There is no migration. With `ui`, run `laravel audit:ui`, then `laravel wayfinder:generate`. The label of each
+area's ability is made with `text!`, which `laravel-rust-api-tokens` re-exports:
+
+```rust,ignore
+// Before
+Area::Audit => Ability::new("audit", "Audit log"),
+
+// After
+Area::Audit => Ability::new("audit", text!("Audit log")),
+```
+
 ## From 0.13 to 0.14
 
 Raise this dependency to `0.14`, with `mcp` together with `laravel-rust-mcp-access` 0.14 and every other package of the
