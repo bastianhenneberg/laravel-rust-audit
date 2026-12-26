@@ -1887,7 +1887,7 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-audit"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "laravel-rust",
  "laravel-rust-api-tokens",
