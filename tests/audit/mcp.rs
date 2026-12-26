@@ -7,6 +7,7 @@ use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 use laravel_rust_audit::mcp::Kind;
 use laravel_rust_audit::{Actor, AuditFilter, Subject, act_as, audit};
+use laravel_rust_mcp_access::ARGUMENT_UNKNOWN;
 use serde_json::Value;
 
 use crate::common::mcp::{SERVICE_ACCOUNT, call, configure_mcp, create_mcp, rpc, token, writing_token};
@@ -62,6 +63,7 @@ async fn someone_who_may_not_read_finds_nothing_before_their_arguments_are_read(
             ("audit_entries_list", json!({ "from": "yesterday" })),
             ("audit_entry_show", json!({ "id": "x" })),
             ("audit_entry_show", json!({})),
+            ("audit_entry_show", json!({ "id": entry, "surplus": true })),
         ] {
             let refused = call(&app, &token, tool, arguments).await;
             assert_eq!(refused["isError"], json!(true), "{tool}");
@@ -92,6 +94,54 @@ async fn invalid_arguments_are_named_by_their_field(app: Application) -> laravel
     }
     let missing = call(&app, &token, "audit_entry_show", json!({ "id": 999_999 })).await;
     assert_eq!(missing["content"][0]["text"], json!(NOT_FOUND));
+
+    Ok(())
+}
+
+#[laravel::test(app = create_mcp)]
+async fn a_field_the_tools_dont_take_is_refused_by_name(app: Application) -> laravel::Result<()> {
+    let ada = User::admin().await?;
+    let token = token(&ada).await?;
+    let entry = first_entry().await?;
+    let entries = db::table("audit_entries").count().await?;
+
+    for (tool, arguments) in [
+        ("audit_entries_list", json!({ "actions": "updated" })),
+        ("audit_entry_show", json!({ "id": entry, "with_changes": true })),
+    ] {
+        let refused = call(&app, &token, tool, arguments).await;
+        assert_eq!(refused["isError"], json!(true), "{tool}");
+        let unknown = if tool == "audit_entry_show" {
+            "with_changes"
+        } else {
+            "actions"
+        };
+        assert_eq!(
+            refused["structuredContent"]["errors"],
+            json!({ unknown: [ARGUMENT_UNKNOWN] }),
+            "{tool}: {refused}"
+        );
+    }
+    assert_eq!(db::table("audit_entries").count().await?, entries);
+
+    // Without the field, each tool answers.
+    for (tool, arguments) in [
+        ("audit_entries_list", json!({ "action": "updated" })),
+        ("audit_entry_show", json!({ "id": entry })),
+    ] {
+        let answered = call(&app, &token, tool, arguments).await;
+        assert_eq!(answered["isError"], json!(false), "{tool}: {answered}");
+    }
+
+    let tools = rpc(&app, &token, "tools/list", json!({})).await.json()["result"]["tools"].clone();
+    let schemas: Vec<&Value> = tools
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|tool| tool["name"].as_str().is_some_and(|name| name.starts_with("audit_")))
+        .map(|tool| &tool["inputSchema"]["additionalProperties"])
+        .collect();
+    assert_eq!(schemas, [&json!(false), &json!(false)], "{tools}");
 
     Ok(())
 }
@@ -176,6 +226,12 @@ async fn the_log_says_its_own_words_in_the_language_of_the_application(app: Appl
     assert!(
         list.starts_with("Das Änderungsprotokoll:") && list.contains("50 je Seite"),
         "{list}"
+    );
+
+    let unknown = call(&app, &token, "audit_entries_list", json!({ "actions": "updated" })).await;
+    assert_eq!(
+        unknown["structuredContent"]["errors"]["actions"][0],
+        json!("Dieses Feld kennt das Werkzeug nicht.")
     );
 
     Ok(())
