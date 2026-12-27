@@ -1,4 +1,4 @@
-//! An entry whose reply the database lost stays one entry. laravel-rust 0.5 runs a statement once more on a new
+//! An entry whose reply the database lost stays one entry. laravel-rust 0.7 runs a statement once more on a new
 //! connection when the old one drops; an insert the database had already written would then leave a second entry.
 //!
 //! A proxy between the application and PostgreSQL passes everything through until the test arms it. Armed, it lets the

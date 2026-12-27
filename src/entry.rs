@@ -349,7 +349,7 @@ async fn write_as(
     insert_once(vec![written.entry(action, subject, changes, context, None)]).await
 }
 
-/// Inserts `rows` so that a lost connection can't leave an entry twice. laravel-rust 0.5 runs a statement once more
+/// Inserts `rows` so that a lost connection can't leave an entry twice. laravel-rust 0.7 runs a statement once more
 /// on a new connection when the old one drops, and if the database wrote the entry before its reply was lost, the log
 /// would hold it twice. A statement inside a transaction isn't run again: in the transaction of a change the entry
 /// joins it as it is, otherwise it gets one of its own. A connection lost then ends in an error, with the entry

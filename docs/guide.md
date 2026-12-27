@@ -1,16 +1,16 @@
 # Requirements
 
 - Rust 1.99 or newer
-- `laravel-rust` 0.5 with a database driver, and the `features` table (`laravel::feature::table!()`), where the log's
+- `laravel-rust` 0.7 with a database driver, and the `features` table (`laravel::feature::table!()`), where the log's
   switch is kept
 - PostgreSQL, MySQL 8.4, MariaDB 11.8 or SQLite; the tests run on all four
-- With `ui`: [`laravel-rust-wayfinder`](https://crates.io/crates/laravel-rust-wayfinder) 0.5 in the application, for the
+- With `ui`: [`laravel-rust-wayfinder`](https://crates.io/crates/laravel-rust-wayfinder) 0.6 in the application, for the
   pages' types
 
 | Feature | Default | What it does |
 | --- | --- | --- |
 | `ui` | no | The pages, rendered with Inertia, their props typed in Rust for `wayfinder:generate`, and `laravel audit:ui`. Without it the same routes answer JSON. Brings `typescript` along. |
-| `mcp` | no | The log's tools for MCP clients, on [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.15, and `mcp::attributed`, which names who calls for every tool. |
+| `mcp` | no | The log's tools for MCP clients, on [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.16, and `mcp::attributed`, which names who calls for every tool. |
 | `typescript` | no | `ts_rs::TS` for the types the pages show, with an `Audit` prefix (`AuditActor`, `AuditEntry`, …). |
 
 # 1. Install
@@ -977,7 +977,7 @@ After `cargo update`, run `laravel audit:ui` with `ui`, so the pages in `resourc
   that isn't logs a warning while `APP_DEBUG` is on, and with
   `AuditServiceProvider::require_transaction(cfg!(debug_assertions))` it ends in an error that names the model, in tests
   too.
-- **A lost connection writes an entry once at most.** laravel-rust 0.5 runs a statement once more on a new connection
+- **A lost connection writes an entry once at most.** laravel-rust 0.7 runs a statement once more on a new connection
   when the old one drops, which could write an entry twice if the database had stored it before its reply was lost.
   So an entry outside a transaction gets one of its own, which the framework doesn't run again, at the cost of its
   begin and commit; in the transaction of a change it joins that one and costs nothing more. Should the connection
