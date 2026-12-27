@@ -7,18 +7,26 @@
 # the image of a release only days after it.
 #
 # Downloads and builds are kept in ~/.cache/laravel-rust-audit-ci/<version>, owned by you; delete the folder to free
-# the space. The databases and their network are removed at the end.
+# the space. The databases are kept in memory and removed at the end, with their network.
 set -euo pipefail
 
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 version=${1:-$(cat "$root/.github/rust-version")}
+shear=$(sed -n 's/.*tool: cargo-shear@\([0-9.]*\).*/\1/p' "$root/.github/workflows/ci.yml")
 image="laravel-rust-audit-ci:$version"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/laravel-rust-audit-ci/$version"
 run="laravel-rust-audit-ci-$$"
 mkdir -p "$cache/cargo" "$cache/target"
 
-printf 'FROM rust:1\nRUN rustup toolchain install %s --profile minimal -c rustfmt,clippy && rustup default %s\n' \
-    "$version" "$version" | docker build -q -t "$image" - >/dev/null
+# The quick checks come first. The spelling needs only Git and Perl, so it runs outside the image.
+echo "== scripts/check-spelling.sh"
+"$root/scripts/check-spelling.sh"
+
+docker build -q -t "$image" - >/dev/null <<EOF
+FROM rust:1
+RUN rustup toolchain install $version --profile minimal -c rustfmt,clippy && rustup default $version
+RUN cargo install cargo-shear --version $shear --locked --root /usr/local
+EOF
 
 cleanup() {
     docker rm -fv "$run-postgres" "$run-mysql" "$run-mariadb" >/dev/null 2>&1 || true
@@ -26,11 +34,11 @@ cleanup() {
 }
 trap cleanup EXIT
 docker network create "$run" >/dev/null
-docker run -d --name "$run-postgres" --network "$run" --network-alias postgres \
+docker run -d --name "$run-postgres" --network "$run" --network-alias postgres --tmpfs /var/lib/postgresql \
     -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=laravel postgres:18-alpine >/dev/null
-docker run -d --name "$run-mysql" --network "$run" --network-alias mysql \
+docker run -d --name "$run-mysql" --network "$run" --network-alias mysql --tmpfs /var/lib/mysql \
     -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=laravel mysql:8.4 >/dev/null
-docker run -d --name "$run-mariadb" --network "$run" --network-alias mariadb \
+docker run -d --name "$run-mariadb" --network "$run" --network-alias mariadb --tmpfs /var/lib/mysql \
     -e MARIADB_ROOT_PASSWORD=root -e MARIADB_DATABASE=laravel mariadb:11.8 >/dev/null
 until docker exec "$run-postgres" pg_isready -U postgres -h 127.0.0.1 >/dev/null 2>&1; do sleep 1; done
 until docker exec "$run-mysql" mysqladmin ping -h 127.0.0.1 -proot >/dev/null 2>&1; do sleep 1; done
@@ -46,6 +54,7 @@ docker run --rm --network "$run" --user "$(id -u):$(id -g)" \
     "$image" bash -euo pipefail -c '
         step() { echo "== $*"; "$@"; }
         rustc --version
+        step cargo shear --deny-warnings --locked
         step cargo fmt --all --check
         step cargo clippy --all-targets --all-features --locked -- -D warnings
         step cargo test --all-features --locked
