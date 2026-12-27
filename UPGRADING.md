@@ -3,6 +3,20 @@
 Each step raises this package by one minor version; going further, take them one after another. The
 [CHANGELOG](CHANGELOG.md) lists every change.
 
+## From 0.15 to 0.16
+
+Upgrade the application to laravel-rust 0.7 first, as its `docs/upgrade.md` describes for 0.6 and 0.7, and raise this
+dependency to `0.16` in the same step, with `mcp` together with `laravel-rust-mcp-access` 0.16 and
+`laravel-rust-api-tokens` 0.11. With `ui`, raise `laravel-rust-wayfinder` to `0.6` too, run `laravel audit:ui`, then
+`laravel wayfinder:generate`. There is no migration.
+
+The new plurals and singulars of laravel-rust 0.6 change nothing here: the table stays `audit_entries`, and no route
+parameter gets another name. Entries name a record by its model's morph name, such as `user`, not
+by its table, so what is in the log stays with its records.
+
+An application that collects the menu entries of several of this author's packages in one list raises them in the same
+step: `MenuItem` is one type only where they use the same `laravel-rust-support`, here 0.3.
+
 ## From 0.14 to 0.15
 
 Raise this dependency to `0.15`, with `mcp` together with `laravel-rust-mcp-access` 0.15 and `laravel-rust-api-tokens`
