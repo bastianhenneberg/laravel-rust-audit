@@ -9,9 +9,7 @@ use crate::common::{self, MODULE_SWITCHED, User};
 /// Why booting fails, if it does.
 async fn boot_fault(provider: fn() -> AuditServiceProvider<User>) -> Option<String> {
     let app = common::configure_with(provider).create();
-    let fault = app.boot().await.err().map(|error| error.to_string());
-    common::close(app).await;
-    fault
+    app.boot().await.err().map(|error| error.to_string())
 }
 
 #[laravel::test]
