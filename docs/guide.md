@@ -377,6 +377,11 @@ written before stay and are there again once it is on. The gap itself is on reco
 `audit.switched` with who did it as the last entry before the gap, switching on as the first after it. Switch it only
 through these, not with `feature::deactivate`, which would leave the gap unnamed.
 
+`laravel feature:purge` gets round that. Without names it deletes the stored value of every flag, and with `audit` this
+one's: a log that was off is then on again, its default, and no entry says so. The last one still tells that it was
+switched off, and entries follow it. To clean up in a deployment, run `laravel feature:purge --except-defined`, which
+deletes only the flags the application no longer defines, or keep this one with `--except audit`.
+
 `laravel_rust_audit::menu::<User>().await?` lists the log's page for your menu, with its label key, link and flag; show
 it to whom `may_read_audit` says yes.
 

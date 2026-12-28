@@ -74,6 +74,23 @@ async fn switching_the_log_on_again_is_written_too(app: Application) -> laravel:
     Ok(())
 }
 
+/// The guide says so, and how to purge without it.
+#[laravel::test(app = common::create)]
+async fn purging_every_flag_switches_the_log_on_without_an_entry(app: Application) -> laravel::Result<()> {
+    let is_active = async || app.scope(laravel_rust_audit::is_active).await;
+    app.command("audit:disable").await.assert_successful();
+
+    app.command("feature:purge --except-defined").await.assert_successful();
+    app.command("feature:purge --except audit").await.assert_successful();
+    assert!(!is_active().await?);
+
+    app.command("feature:purge").await.assert_successful();
+    assert!(is_active().await?);
+    assert_eq!(written().await?.len(), 1, "only that it was switched off");
+
+    Ok(())
+}
+
 #[laravel::test(app = common::create)]
 async fn entries_older_than_the_log_keeps_are_deleted(app: Application) -> laravel::Result<()> {
     for _ in 0..3 {
