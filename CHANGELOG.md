@@ -3,6 +3,13 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.16.1 – 2026-12-28
+
+### Documentation
+
+- The guide says what `laravel feature:purge` does to the log's switch: without names, or with `audit`, it switches the
+  log on again and no entry says so.
+
 ## 0.16.0 – 2026-12-27
 
 The package runs on laravel-rust 0.7, with `mcp` on laravel-rust-mcp-access 0.16.
