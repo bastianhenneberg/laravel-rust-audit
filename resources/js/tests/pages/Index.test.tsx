@@ -36,17 +36,16 @@ describe.each(['de', 'en'])('Index (%s)', (locale) => {
         );
     }
 
-    // `wrap-anywhere` let the table squeeze a name down to a letter's width while the changes took the room.
-    it('breaks the names of a record and an actor between words only', () => {
+    // `wrap-anywhere` alone let the table squeeze a name down to a letter's width while the changes took the room, and
+    // without it a long address pushed the table past the edge of a phone.
+    it('breaks a long name rather than widen the table, and keeps a width for ordinary ones', () => {
         show({});
 
         const table = screen.getByRole('table', { name: t('audit.title') });
-        const record = within(table).getByText(isolated('Ada Lovelace'));
-        const actor = within(table).getByRole('link', { name: isolated('Root') });
-        for (const name of [record, actor]) {
-            expect(name.className).toContain('break-words');
-            expect(name.className).not.toContain('wrap-anywhere');
-        }
+        const record = within(table).getByRole('link', { name: /Ada Lovelace/ });
+        expect(record.className).toContain('min-w-36');
+        expect(record.className).toContain('wrap-anywhere');
+        expect(within(table).getByRole('link', { name: isolated('Root') }).className).toContain('break-words');
     });
 
     it('lists each entry with links to it, its record and its actor', () => {

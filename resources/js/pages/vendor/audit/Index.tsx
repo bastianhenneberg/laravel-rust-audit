@@ -71,7 +71,7 @@ export default function Index({ entries, pages, query, actions, index }: PagePro
                             entry.href ? (
                                 <Link
                                     href={entry.href}
-                                    className="whitespace-nowrap underline-offset-4 hover:underline"
+                                    className="underline-offset-4 hover:underline sm:whitespace-nowrap"
                                 >
                                     {moment(locale, entry.occurred_at)}
                                 </Link>
@@ -91,9 +91,9 @@ export default function Index({ entries, pages, query, actions, index }: PagePro
                         cell: (entry) => (
                             <Link
                                 href={withQuery(index, { ...query, subject: entry.subject.reference })}
-                                className="grid min-w-0 gap-0.5 underline-offset-4 hover:underline"
+                                className="grid min-w-36 gap-0.5 wrap-anywhere underline-offset-4 hover:underline"
                             >
-                                <span className="font-medium break-words">{isolated(entry.subject.label)}</span>
+                                <span className="font-medium">{isolated(entry.subject.label)}</span>
                                 <span className="text-xs text-muted-foreground">
                                     {entry.subject.kind_label}
                                     <span className="sm:hidden"> · {entry.action_label}</span>
