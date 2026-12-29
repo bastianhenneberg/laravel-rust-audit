@@ -3,6 +3,17 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.16.2 – 2026-12-29
+
+### Upgrading
+
+Raise the version and run `laravel audit:ui`; nothing in your code changes, and there is no migration.
+
+### Fixed
+
+- The log fits a phone's screen when a record or an account has a long name without spaces, such as an email address:
+  the name breaks. Before, it pushed the table past the edge, and what stood there was reached by scrolling sideways.
+
 ## 0.16.1 – 2026-12-28
 
 ### Documentation
