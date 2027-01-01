@@ -3,6 +3,22 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.16.3 – 2027-01-02
+
+### Upgrading
+
+Raise the version and run `laravel audit:ui`; nothing in your code changes, and there is no migration.
+
+### Added
+
+- `by` names who did it in one entry, instead of whoever acts there: `audit(ACTION).on(subject).by(&Actor::System)` for
+  what the application does by itself while someone is signed in. `act_as` changes every entry that follows, too.
+
+### Fixed
+
+- On a phone the log shows date and time in two lines. Before, a long name beside them broke them into up to four.
+- A long name of an account without spaces breaks in its column, too, and no longer widens the table on a larger screen.
+
 ## 0.16.2 – 2026-12-29
 
 ### Upgrading
