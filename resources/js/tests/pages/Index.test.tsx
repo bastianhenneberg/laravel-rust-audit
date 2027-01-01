@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import { type AuditQuery, type AuditShownEntry } from '@/wayfinder/pages';
 
 import Index from '../../pages/vendor/audit/Index';
-import { isolated } from '../../vendor/audit/format';
+import { isolated, moment } from '../../vendor/audit/format';
 import { type MessageKey, messages } from '../../vendor/audit/i18n';
 import { entry, index, inLocale, Ui } from '../ui';
 
@@ -43,9 +43,19 @@ describe.each(['de', 'en'])('Index (%s)', (locale) => {
 
         const table = screen.getByRole('table', { name: t('audit.title') });
         const record = within(table).getByRole('link', { name: /Ada Lovelace/ });
-        expect(record.className).toContain('min-w-36');
-        expect(record.className).toContain('wrap-anywhere');
-        expect(within(table).getByRole('link', { name: isolated('Root') }).className).toContain('break-words');
+        const actor = within(table).getByRole('link', { name: isolated('Root') }).parentElement;
+        for (const cell of [record, actor]) {
+            expect(cell?.className).toContain('min-w-36');
+            expect(cell?.className).toContain('wrap-anywhere');
+        }
+    });
+
+    it('keeps the date in one piece on a phone, with a link to the entry and without one', () => {
+        show({ entries: [entry, { ...entry, id: 13, href: null }] });
+
+        const [linked, plain] = within(screen.getByRole('table')).getAllByText(moment(locale, entry.occurred_at));
+        expect(linked.parentElement?.className).toContain('min-w-24');
+        expect(plain.className).toContain('min-w-24');
     });
 
     it('lists each entry with links to it, its record and its actor', () => {

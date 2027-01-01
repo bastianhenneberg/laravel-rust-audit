@@ -67,17 +67,21 @@ export default function Index({ entries, pages, query, actions, index }: PagePro
                     {
                         id: 'when',
                         header: t('audit.columns.when'),
-                        cell: (entry) =>
-                            entry.href ? (
-                                <Link
-                                    href={entry.href}
-                                    className="underline-offset-4 hover:underline sm:whitespace-nowrap"
-                                >
-                                    {moment(locale, entry.occurred_at)}
-                                </Link>
-                            ) : (
-                                moment(locale, entry.occurred_at)
-                            ),
+                        cell: (entry) => {
+                            const when = moment(locale, entry.occurred_at);
+
+                            return (
+                                <div className="min-w-24 sm:whitespace-nowrap">
+                                    {entry.href ? (
+                                        <Link href={entry.href} className="underline-offset-4 hover:underline">
+                                            {when}
+                                        </Link>
+                                    ) : (
+                                        when
+                                    )}
+                                </div>
+                            );
+                        },
                     },
                     {
                         id: 'action',
@@ -107,17 +111,20 @@ export default function Index({ entries, pages, query, actions, index }: PagePro
                     {
                         id: 'actor',
                         header: t('audit.columns.actor'),
-                        cell: (entry) =>
-                            entry.actor_reference ? (
-                                <Link
-                                    href={withQuery(index, { ...query, actor: entry.actor_reference })}
-                                    className="break-words underline-offset-4 hover:underline"
-                                >
-                                    {actorName(entry.actor)}
-                                </Link>
-                            ) : (
-                                <span className="text-muted-foreground">{actorName(entry.actor)}</span>
-                            ),
+                        cell: (entry) => (
+                            <div className="min-w-36 wrap-anywhere">
+                                {entry.actor_reference ? (
+                                    <Link
+                                        href={withQuery(index, { ...query, actor: entry.actor_reference })}
+                                        className="underline-offset-4 hover:underline"
+                                    >
+                                        {actorName(entry.actor)}
+                                    </Link>
+                                ) : (
+                                    <span className="text-muted-foreground">{actorName(entry.actor)}</span>
+                                )}
+                            </div>
+                        ),
                         showFrom: 'sm',
                     },
                     {
