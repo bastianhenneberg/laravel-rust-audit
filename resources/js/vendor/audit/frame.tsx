@@ -43,7 +43,10 @@ export function Section({ title, children }: { title: string; children: ReactNod
     );
 }
 
-/** Who made a change, in words: a name, a name with a token or an agent, a guest, the console, a scheduled task or the system. */
+/**
+ * Who made a change, in words: a name, a name with a token or an agent, a guest, the console, a scheduled task or the
+ * system.
+ */
 export function useActorName(): (actor: AuditActor) => string {
     const { t } = useTranslation();
 
