@@ -9,6 +9,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::Action;
+use crate::actor::{self, Actor};
 use crate::auditable::{Auditable, Recorded};
 use crate::entry::{self, FieldChange, Subject};
 use crate::many::connection_of;
@@ -108,6 +109,7 @@ impl NewEntry {
             subject: subject.into(),
             changes: Vec::new(),
             context: Map::new(),
+            actor: None,
         }
     }
 }
@@ -119,6 +121,8 @@ pub struct PendingEntry {
     subject: Subject,
     changes: Vec<FieldChange>,
     context: Map<String, Value>,
+    /// Who did it, where the code said so; otherwise whoever acts when the entry is written.
+    actor: Option<Actor>,
 }
 
 /// Names the fields and the context's keys, never a value: they are masked only when the entry is written, and a
@@ -133,6 +137,7 @@ impl std::fmt::Debug for PendingEntry {
                 &self.changes.iter().map(|change| &change.field).collect::<Vec<_>>(),
             )
             .field("context", &self.context.keys().collect::<Vec<_>>())
+            .field("actor", &self.actor)
             .finish()
     }
 }
@@ -144,6 +149,7 @@ impl PendingEntry {
             subject: Subject::of(model),
             changes: FieldChange::all(changes),
             context: Map::new(),
+            actor: None,
         }
     }
 
@@ -177,6 +183,29 @@ impl PendingEntry {
             .insert(name.to_owned(), serde_json::to_value(value).unwrap_or(Value::Null));
         self
     }
+
+    /// Names `actor` in this entry instead of whoever acts here, such as [`Actor::System`] for what the application
+    /// does by itself while someone is signed in. Every other entry names who acts as before, which
+    /// [`act_as`](crate::act_as) would change for all that follow. The request and its address stay in the entry, as
+    /// it was made there.
+    ///
+    /// ```no_run
+    /// # async fn example() -> laravel::Result<()> {
+    /// use laravel_rust_audit::{Action, Actor, Subject, audit};
+    ///
+    /// pub const COUPON_EXPIRED: Action = Action::new("coupons.expired");
+    ///
+    /// audit(COUPON_EXPIRED)
+    ///     .on(Subject::named("coupon", "WINTER"))
+    ///     .by(&Actor::System)
+    ///     .await?;
+    /// # Ok(()) }
+    /// # fn main() {}
+    /// ```
+    pub fn by(mut self, actor: &Actor) -> Self {
+        self.actor = Some(actor.clone());
+        self
+    }
 }
 
 impl IntoFuture for PendingEntry {
@@ -184,7 +213,10 @@ impl IntoFuture for PendingEntry {
     type IntoFuture = Pin<Box<dyn Future<Output = laravel::Result<()>> + Send>>;
 
     fn into_future(self) -> Self::IntoFuture {
-        Box::pin(entry::write(self.action, self.subject, self.changes, self.context))
+        Box::pin(async move {
+            let actor = self.actor.unwrap_or_else(actor::current);
+            entry::write(actor, self.action, self.subject, self.changes, self.context).await
+        })
     }
 }
 
@@ -229,7 +261,7 @@ async fn written<M: Auditable>(
 ) -> laravel::Result<()> {
     let settings = laravel::resolve::<Settings>().await?;
     let one_transaction = connection_of::<M>()?.in_transaction();
-    entry::write(action, subject, FieldChange::all(changes), Map::new()).await?;
+    entry::write(actor::current(), action, subject, FieldChange::all(changes), Map::new()).await?;
 
     if one_transaction {
         return Ok(());

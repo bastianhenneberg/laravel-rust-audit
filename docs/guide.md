@@ -652,6 +652,24 @@ act_as(&Actor::token("user", user.id, &user.name, token.id, &token.name));
 # fn main() {}
 ```
 
+`act_as` holds for every entry that follows. For one entry alone, name who did it with `by`, such as what the
+application does by itself while someone is signed in; the entry keeps the request it was made in:
+
+```rust,no_run
+use laravel_rust_audit::{Action, Actor, Subject, audit};
+
+pub const COUPON_EXPIRED: Action = Action::new("coupons.expired");
+
+# async fn example() -> laravel::Result<()> {
+audit(COUPON_EXPIRED)
+    .on(Subject::named("coupon", "WINTER"))
+    .by(&Actor::System)
+    .await?;
+# Ok(())
+# }
+# fn main() {}
+```
+
 Account kinds are model morph names; `guest`, `console`, `schedule` and `system` are taken, so an entry naming an
 account of such a kind, or of one that isn't 1 to 32 lower-case letters, digits and `_`, fails.
 

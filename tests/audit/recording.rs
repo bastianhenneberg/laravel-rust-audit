@@ -328,6 +328,30 @@ async fn a_token_names_its_holder_and_itself(_app: Application) -> laravel::Resu
     Ok(())
 }
 
+/// What the application does by itself while someone is signed in: the entry names the system and keeps the request,
+/// and the next one names the account again.
+#[laravel::test(app = common::create)]
+async fn an_entry_names_whom_the_code_says_and_the_next_one_who_acts(app: Application) -> laravel::Result<()> {
+    let ada = User::admin().await?;
+
+    app.post("/expire")
+        .acting_as(&ada)
+        .header("x-request-id", "req-expire")
+        .await
+        .assert_no_content();
+
+    let expired = entry(&ada, "modules.switched").await?;
+    assert_eq!(expired.actor, Actor::System);
+    assert_eq!(expired.request_id.as_deref(), Some("req-expire"));
+    assert_eq!(expired.ip.as_deref(), Some("127.0.0.1"));
+    assert_eq!(
+        entry(&ada, "updated").await?.actor,
+        Actor::account("user", ada.id, "Ada")
+    );
+
+    Ok(())
+}
+
 #[laravel::test(app = common::create)]
 async fn an_application_writes_its_own_actions_without_secrets(app: Application) -> laravel::Result<()> {
     app.post("/modules").await.assert_no_content();
@@ -441,6 +465,14 @@ async fn an_account_kind_that_names_nobody_or_does_not_fit_is_refused(_app: Appl
         let error = refused.expect_err("an impostor kind is refused");
         assert!(error.to_string().contains("audit actor kind"), "{kind}: {error}");
     }
+
+    act_as(&Actor::System);
+    let named = audit(MODULE_SWITCHED)
+        .on(Subject::named("module", "crm"))
+        .by(&Actor::account("system", 1, "Impostor"))
+        .await;
+    let error = named.expect_err("an impostor kind is refused on the entry, too");
+    assert!(error.to_string().contains("audit actor kind"), "{error}");
     assert_eq!(written().await?, []);
 
     Ok(())

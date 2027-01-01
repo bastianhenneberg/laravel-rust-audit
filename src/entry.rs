@@ -314,8 +314,9 @@ impl FieldChange {
     }
 }
 
-/// Writes an entry for `action` on `subject`, by whoever acts here; nothing while the log is switched off.
+/// Writes an entry for `action` on `subject` by `actor`; nothing while the log is switched off.
 pub(crate) async fn write(
+    actor: Actor,
     action: Action,
     subject: Subject,
     changes: Vec<FieldChange>,
@@ -325,17 +326,19 @@ pub(crate) async fn write(
     if !crate::is_active().await? {
         return Ok(());
     }
-    write_as(Written::now(&settings)?, action, subject, changes, &context).await
+    write_as(Written::by(actor, &settings)?, action, subject, changes, &context).await
 }
 
-/// Writes an entry for `action` on `subject` even while the log is switched off, such as for switching it on.
+/// Writes an entry for `action` on `subject`, by whoever acts here, even while the log is switched off, such as for
+/// switching it on.
 pub(crate) async fn write_while_off_too(
     action: Action,
     subject: Subject,
     changes: Vec<FieldChange>,
 ) -> laravel::Result<()> {
     let settings = check(action, [&subject]).await?;
-    write_as(Written::now(&settings)?, action, subject, changes, &Map::new()).await
+    let written = Written::by(actor::current(), &settings)?;
+    write_as(written, action, subject, changes, &Map::new()).await
 }
 
 async fn write_as(
@@ -381,7 +384,7 @@ pub(crate) async fn write_batch(
     if !crate::is_active().await? {
         return Ok(());
     }
-    let written = Written::now(&settings)?;
+    let written = Written::by(actor::current(), &settings)?;
     let context = written.context(context);
 
     let rows = entries
@@ -484,9 +487,8 @@ async fn check<'a>(
 }
 
 impl Written {
-    /// Who writes now. Fails for an actor whose kind can't be stored.
-    fn now(settings: &Settings) -> laravel::Result<Self> {
-        let actor = actor::current();
+    /// An entry by `actor`, written now. Fails for an actor whose kind can't be stored.
+    fn by(actor: Actor, settings: &Settings) -> laravel::Result<Self> {
         if let Actor::Account { kind, .. } | Actor::Token { kind, .. } | Actor::Agent { kind, .. } = &actor
             && let Some(fault) = actor_kind_fault(kind)
         {

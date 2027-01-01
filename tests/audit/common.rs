@@ -18,7 +18,9 @@ use laravel::testing::prelude::*;
 #[cfg(feature = "ui")]
 use laravel::view::Html;
 
-use laravel_rust_audit::{Action, AuditServiceProvider, AuditTerm, AuditViewer, Auditable, Audited, Subject, audit};
+use laravel_rust_audit::{
+    Action, Actor, AuditServiceProvider, AuditTerm, AuditViewer, Auditable, Audited, Subject, audit,
+};
 
 laravel::db::migrations!(fn migrations = "tests/migrations");
 
@@ -155,6 +157,7 @@ pub fn committing(provider: fn() -> AuditServiceProvider<User>) -> ApplicationBu
                 route.post("/rename-later", rename_later);
                 route.post("/join", join);
                 route.post("/modules", switch_module);
+                route.post("/expire", expire_module);
             });
             routing.api(|route| {
                 route.post("/sign-ups", join);
@@ -260,6 +263,17 @@ async fn switch_module() -> laravel::Result<StatusCode> {
         .with("reason", "trial")
         .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The application switches off a module whose trial is over when its account comes by, then the account renames
+/// itself.
+async fn expire_module(user: Authenticated<User>) -> laravel::Result<StatusCode> {
+    audit(MODULE_SWITCHED)
+        .on(Subject::named("module", "crm").labeled("CRM"))
+        .changed("active", true, false)
+        .by(&Actor::System)
+        .await?;
+    rename(user).await
 }
 
 /// The application at `DATABASE_URL`, which only makes and drops a test's [`OwnDatabase`].
